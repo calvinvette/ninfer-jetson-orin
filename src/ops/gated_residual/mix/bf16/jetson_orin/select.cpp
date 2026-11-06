@@ -1,12 +1,13 @@
-#include "ops/gated_residual/mix/select.h"
-#include "ops/gated_residual/mix/workspace.h"
+#include "ops/gated_residual/mix/bf16/select.h"
+#include "ops/gated_residual/mix/bf16/workspace.h"
+#include "ops/gated_residual/mix/bf16/implementation.h"
 #include <algorithm>
 #include <array>
 #include <limits>
 #include <span>
 #include <stdexcept>
 
-namespace ninfer::ops::detail::hc::mix {
+namespace ninfer::ops::detail::hc::mix::bf16 {
 namespace {
 struct Route { int first, last; Plan plan; };
 constexpr int kLast = std::numeric_limits<int>::max();
@@ -46,4 +47,4 @@ std::size_t capacity(Weights weights, std::int32_t first, std::int32_t last) {
     }
     return peak;
 }
-} // namespace ninfer::ops::detail::hc::mix
+} // namespace ninfer::ops::detail::hc::mix::bf16

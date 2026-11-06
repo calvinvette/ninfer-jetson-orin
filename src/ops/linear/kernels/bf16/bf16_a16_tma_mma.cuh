@@ -5,6 +5,7 @@
 #include "ops/common/numeric/math.h"
 #include "ops/linear/common/epilogue.cuh"
 
+#include "ops/linear/kernels/bf16/bf16_a16_mma_launch.cuh"
 #include "ops/linear/kernels/bf16/bf16_mma_common.cuh"
 #include "ops/linear/kernels/bf16/bf16_operands.h"
 #include <cuda.h>
@@ -218,7 +219,7 @@ template <class Schedule, int Splits = 1, class Output, class Epilogue,
 void launch_bf16_a16_tma_mma(const Bf16A16Operands& p, Output output, Epilogue epilogue,
                              cudaStream_t stream) {
     static_assert(Splits >= 1 && Splits <= 32);
-#if defined(NINFER_TARGET_JETSON_ORIN)
+#if NINFER_TARGET_JETSON_ORIN
     using AmpereSchedule = Bf16A16MmaSchedule<
         Schedule::kBlockRows, Schedule::kBlockTokens, Schedule::kBlockK, Schedule::kWarpRows,
         Schedule::kWarpTokens, Schedule::kStages, Schedule::kMinBlocksPerSm,

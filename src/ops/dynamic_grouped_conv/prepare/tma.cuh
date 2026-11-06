@@ -74,8 +74,12 @@ struct CoefficientConvolution {
         const auto at = [&](int row, int token) {
             return tile + token * rows + (row ^ (((token / 2) & (rows / 8 - 1)) * 8));
         };
-        if (threadIdx.x >= S::kProducerThreads) {
-            const int tid  = threadIdx.x - S::kProducerThreads;
+        constexpr int producer_threads = [] {
+            if constexpr (requires { S::kProducerThreads; }) return S::kProducerThreads;
+            else return 0;
+        }();
+        const int tid = static_cast<int>(threadIdx.x) - producer_threads;
+        if (tid >= 0) {
             const int warp = tid / 32, lane = tid % 32;
             const int warp_row = warp / S::kWarpsTokens, warp_token = warp % S::kWarpsTokens;
 #pragma unroll
@@ -122,8 +126,13 @@ template <int Hidden, int Rows, int Tokens, int K, int WarpRows, int WarpTokens,
 void launch_tma_fused(const NormSource& source, const Tensor& input, const Weight& weight,
                       const Tensor& base, Tensor& prepared, Tensor& finish, cudaStream_t stream) {
     static_assert(Hidden % (4 * Rows) == 0 && Hidden % K == 0);
+#if NINFER_TARGET_JETSON_ORIN
+    constexpr bool register_b = false;
+#else
+    constexpr bool register_b = RegisterB;
+#endif
     using Base = std::conditional_t<
-        RegisterB, Bf16A16TmaRegisterBSchedule<Rows, Tokens, K, WarpRows, WarpTokens, 2, Raster>,
+        register_b, Bf16A16TmaRegisterBSchedule<Rows, Tokens, K, WarpRows, WarpTokens, 2, Raster>,
         Bf16A16TmaMmaSchedule<Rows, Tokens, K, WarpRows, WarpTokens, Stages>>;
     using S = Bf16ScheduleInstance<Base, Hidden>;
     const Bf16A16Operands operands{static_cast<const __nv_bfloat16*>(input.data),
@@ -136,7 +145,7 @@ void launch_tma_fused(const NormSource& source, const Tensor& input, const Weigh
                               static_cast<__nv_bfloat16*>(prepared.data),
                               static_cast<__nv_bfloat16*>(finish.data),
                               input.ne[1]};
-    if constexpr (RegisterB)
+    if constexpr (register_b)
         launch_bf16_a16_tma_register_b<S, FusedOutputs, CoefficientConvolution<Hidden, Streaming>,
                                        NativeCoefficientAccess>(operands, output, {}, stream);
     else

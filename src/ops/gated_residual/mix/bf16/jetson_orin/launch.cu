@@ -1,14 +1,14 @@
-#include "ops/gated_residual/mix/launch.h"
+#include "ops/gated_residual/mix/bf16/launch.h"
 #include "ops/common/host/launch.h"
-#include "ops/gated_residual/mix/kernel/output.cuh"
-#include "ops/gated_residual/mix/kernel/up_mma_mix.cuh"
+#include "ops/gated_residual/mix/bf16/kernel/output.cuh"
+#include "ops/gated_residual/mix/bf16/kernel/up_mma_mix.cuh"
 #include "ops/linear/kernels/bf16/bf16_template_launch.cuh"
 #include "ops/linear/kernels/bf16/bf16_split_k_launch.cuh"
 
 #include <type_traits>
 #include <stdexcept>
 
-namespace ninfer::ops::detail::hc::mix {
+namespace ninfer::ops::detail::hc::mix::bf16 {
 namespace {
 template <Kind Form, class Schedule>
 using DownRows = std::conditional_t<Form == Kind::Block, Bf16RowTailSchedule<Schedule>, Schedule>;
@@ -91,4 +91,4 @@ void launch(Kind kind, Operands o, Plan p, Scratch scratch, CudaExecutionView ex
         throw std::logic_error("hc_mix: unsupported SM87 up route");
     }
 }
-} // namespace ninfer::ops::detail::hc::mix
+} // namespace ninfer::ops::detail::hc::mix::bf16
