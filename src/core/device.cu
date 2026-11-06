@@ -174,7 +174,8 @@ CudaExecutionView DeviceContext::execution_view(cudaStream_t borrowed_stream) co
     if (capture_error != cudaSuccess) {
         throw std::runtime_error(cuda_error_message("cudaStreamIsCapturing failed", capture_error));
     }
-    int ordinal      = -1;
+#if CUDART_VERSION >= 12080
+    int ordinal     = -1;
     const auto error = cudaStreamGetDevice(borrowed_stream, &ordinal);
     if (error != cudaSuccess) {
         throw std::runtime_error(cuda_error_message("cudaStreamGetDevice failed", error));
@@ -182,6 +183,13 @@ CudaExecutionView DeviceContext::execution_view(cudaStream_t borrowed_stream) co
     if (ordinal != device_.index()) {
         throw std::invalid_argument("stream belongs to another device");
     }
+#else
+    unsigned int flags = 0;
+    const auto error   = cudaStreamGetFlags(borrowed_stream, &flags);
+    if (error != cudaSuccess) {
+        throw std::runtime_error(cuda_error_message("cudaStreamGetFlags failed", error));
+    }
+#endif
     return {device(), borrowed_stream, multiprocessor_count()};
 }
 

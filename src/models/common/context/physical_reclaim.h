@@ -22,6 +22,8 @@
 
 namespace ninfer::models::context {
 
+inline constexpr std::uint32_t kNoReclaimHolder = std::numeric_limits<std::uint32_t>::max();
+
 struct ReclaimPool {
     const HistoryDirectory* histories = nullptr;
     const PageDirectory* pages        = nullptr;
@@ -98,7 +100,6 @@ struct PhysicalReclaim {
             }
         }
 
-        constexpr auto none = std::numeric_limits<std::uint32_t>::max();
         for (std::uint16_t pool = 0; pool < pools.size(); ++pool) {
             const auto& storage = pools[pool];
             if (!storage.histories) continue;
@@ -139,7 +140,7 @@ struct PhysicalReclaim {
 
             struct PageOwners {
                 PageId handle;
-                std::uint32_t holders = none, position = 0, last_owner = 0;
+                std::uint32_t holders = kNoReclaimHolder, position = 0, last_owner = 0;
             };
 
             std::vector<PageOwners> owners;
@@ -170,7 +171,7 @@ struct PhysicalReclaim {
                         if (owners.size() <= index) owners.resize(std::size_t(index) + 1);
                         auto& entry  = owners[index];
                         entry.handle = page;
-                        if (entry.holders == none)
+                        if (entry.holders == kNoReclaimHolder)
                             entry.holders = set;
                         else {
                             const auto key       = (std::uint64_t(entry.holders) << 32) | set;
@@ -201,7 +202,7 @@ struct PhysicalReclaim {
             }
             for (std::uint32_t i = 0; i < owners.size(); ++i) {
                 const auto& entry = owners[i];
-                if (entry.holders == none) continue;
+                if (entry.holders == kNoReclaimHolder) continue;
                 auto* group = cohort_for_set[entry.holders];
                 if (!group) continue;
                 const bool released = i < releasable.size() && releasable[i];

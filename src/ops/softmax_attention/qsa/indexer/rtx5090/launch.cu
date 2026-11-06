@@ -37,6 +37,7 @@ void launch_merge(Arguments a, cudaStream_t stream) {
 template <bool Vector, class Arguments>
 void launch_scoring_window(Arguments a, IndexerPlan plan, IndexerWindowPlan window,
                            cudaStream_t stream) {
+#if !NINFER_TARGET_JETSON_ORIN
     if (plan.partition_scores_on_chip) {
         const auto submit = [&]<int Blocks>() {
             constexpr auto kernel = indexer_mma_partition<Blocks, Vector, Arguments>;
@@ -58,6 +59,7 @@ void launch_scoring_window(Arguments a, IndexerPlan plan, IndexerWindowPlan wind
         launch_merge(a, stream);
         return;
     }
+#endif
     if (window.score == IndexerScore::Simt16) {
         indexer_score_simt_pipeline_kernel<Vector>
             <<<window.score_workers, kIndexerSimtThreads, 0, stream>>>(a);

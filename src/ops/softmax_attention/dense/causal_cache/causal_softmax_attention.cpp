@@ -311,13 +311,14 @@ std::size_t causal_softmax_attention_workspace_capacity_bytes(
             return detail::bf16_kv_workspace_bytes(q_heads, rows, first_width, last_width, bucket,
                                                    multiprocessor_count);
 
-        if (cache_storage == KvCacheStorage::Fp8E4m3fnGroup128Ue8m0)
-            return detail::fp8_kv_workspace_bytes(q_heads, rows, first_width, last_width, bucket,
-                                                  multiprocessor_count);
-
         if (cache_storage == KvCacheStorage::Int8Group64)
             return detail::int8_kv_workspace_bytes(q_heads, rows, first_width, last_width, bucket,
                                                    multiprocessor_count);
+
+#if !NINFER_TARGET_JETSON_ORIN
+        if (cache_storage == KvCacheStorage::Fp8E4m3fnGroup128Ue8m0)
+            return detail::fp8_kv_workspace_bytes(q_heads, rows, first_width, last_width, bucket,
+                                                  multiprocessor_count);
 
         if (cache_storage == KvCacheStorage::Nvfp4Group16)
             return detail::nvfp4_kv_workspace_bytes(q_heads, rows, first_width, last_width, bucket,
@@ -325,6 +326,9 @@ std::size_t causal_softmax_attention_workspace_capacity_bytes(
 
         return detail::k8v4_kv_workspace_bytes(q_heads, rows, first_width, last_width, bucket,
                                                multiprocessor_count);
+#else
+        throw std::invalid_argument("unsupported Jetson Orin paged KV-cache storage");
+#endif
     };
     std::size_t maximum = 0;
     buckets.for_each([&](ContextBucket bucket) {
@@ -374,15 +378,16 @@ void causal_softmax_attention(const Tensor& q, const Tensor& k, const Tensor& v,
             return;
         }
 
-        if (cache.storage == KvCacheStorage::Fp8E4m3fnGroup128Ue8m0) {
-            detail::fp8_kv_append_attention(q, k, v, positions, valid_columns, kv_table_rows, scale,
-                                            cache, bucket, workspace, out, execution);
-            return;
-        }
-
         if (cache.storage == KvCacheStorage::Int8Group64) {
             detail::int8_kv_append_attention(q, k, v, positions, valid_columns, kv_table_rows,
                                              scale, cache, bucket, workspace, out, execution);
+            return;
+        }
+
+#if !NINFER_TARGET_JETSON_ORIN
+        if (cache.storage == KvCacheStorage::Fp8E4m3fnGroup128Ue8m0) {
+            detail::fp8_kv_append_attention(q, k, v, positions, valid_columns, kv_table_rows, scale,
+                                            cache, bucket, workspace, out, execution);
             return;
         }
 
@@ -394,6 +399,9 @@ void causal_softmax_attention(const Tensor& q, const Tensor& k, const Tensor& v,
 
         detail::k8v4_kv_append_attention(q, k, v, positions, valid_columns, kv_table_rows, scale,
                                          cache, bucket, workspace, out, execution);
+#else
+        throw std::invalid_argument("unsupported Jetson Orin paged KV-cache storage");
+#endif
     };
     // The merge launch places W*B in grid.z. Slice physical rows without changing validity.
     const int rows_per_launch = detail::causal_rows_per_launch(batch, width);
@@ -426,6 +434,7 @@ void causal_softmax_attention_cached(const Tensor& q, const Tensor& positions,
         return;
     }
 
+#if !NINFER_TARGET_JETSON_ORIN
     if (cache.storage == KvCacheStorage::Fp8E4m3fnGroup128Ue8m0) {
         detail::fp8_kv_cached_attention(q, positions, scale, cache, bucket, workspace, out,
                                         execution);
@@ -445,6 +454,14 @@ void causal_softmax_attention_cached(const Tensor& q, const Tensor& positions,
     }
 
     detail::k8v4_kv_cached_attention(q, positions, scale, cache, bucket, workspace, out, execution);
+#else
+    if (cache.storage == KvCacheStorage::Int8Group64) {
+        detail::int8_kv_cached_attention(q, positions, scale, cache, bucket, workspace, out,
+                                         execution);
+        return;
+    }
+    throw std::invalid_argument("unsupported Jetson Orin paged KV-cache storage");
+#endif
 }
 
 } // namespace ninfer::ops

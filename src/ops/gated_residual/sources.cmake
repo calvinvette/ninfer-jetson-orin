@@ -5,7 +5,7 @@ target_sources(ninfer_ops PRIVATE
   "${CMAKE_CURRENT_LIST_DIR}/stream_mean.cu")
 include("${CMAKE_CURRENT_LIST_DIR}/mix/sources.cmake")
 
-if(NINFER_TARGET STREQUAL "rtx5090")
+if(NINFER_TARGET STREQUAL "rtx5090" OR NINFER_TARGET STREQUAL "jetson_orin")
   target_sources(ninfer_ops PRIVATE
     "${CMAKE_CURRENT_LIST_DIR}/norm_combine/rtx5090/dispatch.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/norm_combine/rtx5090/shapes/h2048.cu"

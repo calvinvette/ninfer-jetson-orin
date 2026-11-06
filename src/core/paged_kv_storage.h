@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/dtype.h"
+#include "core/platform.h"
 #include "ninfer/kv_cache_format.h"
 
 #include <cstddef>
@@ -88,6 +89,10 @@ struct PagedKVStorageLayout {
 
 [[nodiscard]] inline PagedKVStorageLayout paged_kv_storage_layout(KvCacheStorage storage,
                                                                   std::int32_t head_dim) {
+#if NINFER_TARGET_JETSON_ORIN
+    if (storage != KvCacheStorage::BFloat16 && storage != KvCacheStorage::Int8Group64)
+        throw std::invalid_argument("Jetson Orin supports BF16 or INT8-G64 paged KV cache");
+#endif
     const auto profile = kv_cache_profile_info(storage);
     const bool supported_fp8_d128 =
         storage == KvCacheStorage::Fp8E4m3fnGroup128Ue8m0 && head_dim == kD128KVCacheHeadDim;

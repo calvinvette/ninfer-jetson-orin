@@ -27,7 +27,8 @@ IndexerPlan select_indexer_plan(int tokens, int batch, ContextBucket bucket) {
                              : std::min(4096, kPrefillScoreBudget / int(columns * sizeof(float)));
     const int rows     = std::min(batch, capacity);
     const int width    = std::min(tokens, capacity / rows);
-    const bool on_chip = patch_nodes && slots > graph_score_slots(columns);
+    const bool on_chip = !NINFER_TARGET_JETSON_ORIN && patch_nodes &&
+                         slots > graph_score_slots(columns);
     return {width, rows * width, columns, parts, rows, on_chip, patch_nodes};
 }
 
