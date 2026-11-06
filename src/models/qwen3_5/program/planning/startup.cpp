@@ -644,9 +644,15 @@ void validate_target_options(const execution::ModelProfile& profile, DeviceConte
     case SpeculativeBackend::DSpark:
         throw std::invalid_argument("DSpark speculative backend is not supported by Qwen3.5");
     }
+#if !NINFER_TARGET_JETSON_ORIN
     if (device.compute_capability() != 120) {
         throw std::invalid_argument("Qwen3.5 family runtime requires compute capability 12.0");
     }
+#else
+    if (device.compute_capability() != 87) {
+        throw std::invalid_argument("Jetson Orin runtime requires compute capability 8.7");
+    }
+#endif
 }
 
 std::unique_ptr<SequencePlanImpl> build_sequence_candidate(const SequencePlanningInputs& inputs,
