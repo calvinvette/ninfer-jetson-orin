@@ -57,6 +57,7 @@ private:
     std::shared_ptr<const BatchExecutionPlan> batches_;
     std::vector<WeightCandidate> placements_;
     std::shared_ptr<const moe::Plan> offload_;
+    std::shared_ptr<const moe::Plan> disk_offload_;
     const artifact::Reader& reader_;
     std::optional<artifact::Reader> ple_override_reader_;
     std::shared_ptr<const ModelDefinition> definition_;

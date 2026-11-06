@@ -2,6 +2,7 @@
 
 #include "models/common/bindings.h"
 #include "core/nf4.h"
+#include "artifact/views.h"
 #include "models/qwen4/ple/placement.h"
 
 namespace ninfer::models::qwen4 {
@@ -12,11 +13,12 @@ ResolvedLoadPlan::ResolvedLoadPlan(const artifact::Reader& reader,
                                    artifact::MaterializationPlan materialization,
                                    std::optional<artifact::MaterializationPlan> ple_materialization,
                                    std::vector<Device> devices, std::vector<Device> bank_devices,
-                                   std::shared_ptr<const ple::disk::Table> ple)
+                                   std::shared_ptr<const ple::disk::Table> ple, bool disk_experts)
     : reader_(&reader), ple_reader_(&ple_reader), definition_(std::move(definition)),
       materialization_(std::move(materialization)),
       ple_materialization_(std::move(ple_materialization)), devices_(std::move(devices)),
       bank_devices_(std::move(bank_devices)), disk_ple_(std::move(ple)),
+      disk_experts_(disk_experts),
       rank_(plan_single_rank(*definition_)) {}
 
 const ple::disk::Table& ResolvedLoadPlan::disk_ple_table() {
@@ -33,7 +35,7 @@ ResolvedLoadPlan resolve_load(const artifact::Reader& reader,
                               std::optional<Device> main_experts,
                               std::optional<ple::Placement> placement,
                               std::shared_ptr<const ple::disk::Table> table,
-                              const artifact::Reader* ple_reader) {
+                              const artifact::Reader* ple_reader, bool disk_experts) {
     if (!definition || definition->artifact_id() != reader.artifact_id())
         throw artifact::ArtifactError("model definition belongs to another artifact");
     const auto& active_ple_reader = ple_reader ? *ple_reader : reader;
@@ -51,14 +53,25 @@ ResolvedLoadPlan resolve_load(const artifact::Reader& reader,
         throw artifact::ArtifactError("weight placement requires the selected GPU or CPU");
     std::vector<Device> devices(definition->weight_data().size(), cuda);
     std::vector<Device> banks(definition->expert_banks().size(), cuda);
+    std::vector<bool> expert_weights(devices.size());
     for (const auto& layer : definition->weights().text.layers) {
         if (!std::holds_alternative<MoeWeights>(layer.ffn)) continue;
         const auto& w = std::get<MoeWeights>(layer.ffn);
         for (const auto id : {w.gate, w.up, w.down}) devices[id.index] = expert_device;
+        for (const auto id : {w.gate, w.up, w.down}) expert_weights[id.index] = true;
         banks[w.bank.index] = expert_device;
+    }
+    if (definition->weights().mtp) {
+        const auto& w = definition->weights().mtp->layer.moe;
+        for (const auto id : {w.gate, w.up, w.down}) {
+            devices[id.index] = disk_experts ? cuda : expert_device;
+            if (!disk_experts) expert_weights[id.index] = true;
+        }
+        banks[w.bank.index] = disk_experts ? cuda : expert_device;
     }
     std::vector<artifact::PlacementRequest> requests;
     for (std::size_t i = 0; i < devices.size(); ++i)
+        if (!(disk_experts && expert_weights[i]))
         for (const auto& part : definition->parameter({i}).binding.parts)
             requests.push_back({part.object, devices[i],
                                 devices[i] == Device::cpu() ? artifact::HostAccess::CudaTransfer
@@ -84,7 +97,7 @@ ResolvedLoadPlan resolve_load(const artifact::Reader& reader,
     auto storage = artifact::plan_materialization(reader, requests);
     ResolvedLoadPlan out(reader, active_ple_reader, std::move(definition), std::move(storage),
                          std::move(ple_storage), std::move(devices), std::move(banks),
-                         std::move(table));
+                         std::move(table), disk_experts);
     out.rank_.ple_placement  = placement;
     out.device_ple_requests_ = std::move(device_ple);
     return out;
@@ -221,8 +234,49 @@ std::unique_ptr<ModelShard> materialize_model(ResolvedLoadPlan&& plan, DeviceCon
         pending.push_back(
             {definition->parameter({i}), description.uses, description.source_objects});
     }
+    std::vector<ExpertBankSource> banks;
+    if (plan.disk_experts_) {
+        std::vector<bool> expert_weights(definition->weight_data().size());
+        for (const auto& layer : definition->weights().text.layers)
+            for (const auto id : {layer.moe.gate, layer.moe.up, layer.moe.down})
+                expert_weights[id.index] = true;
+        std::vector<BoundWeight> bound;
+        bound.reserve(pending.size());
+        for (std::size_t i = 0; i < pending.size(); ++i) {
+            if (expert_weights[i]) {
+                bound.push_back(definition->weight_data()[i]);
+                continue;
+            }
+            auto& item = pending[i];
+            auto view  = artifact::bind_view(item.reference, backing, plan.devices_[i]);
+            bound.push_back({std::move(item.reference.name), std::move(item.source_objects),
+                             std::move(view), std::move(item.uses)});
+        }
+        std::vector<artifact::ObjectHandle> objects;
+        const auto main_banks = definition->weights().text.layers.size();
+        objects.reserve(main_banks * 2);
+        for (const auto& bank : definition->expert_banks().first(main_banks)) {
+            objects.push_back(bank.gate_up.object);
+            objects.push_back(bank.down.object);
+        }
+        auto files = std::make_shared<artifact::FileBacking>(
+            artifact::prepare_file_backing(*plan.reader_, objects));
+        const auto descriptions = definition->expert_banks();
+        banks = moe::bind_file_banks(descriptions.first(main_banks), std::move(files));
+        if (descriptions.size() > main_banks) {
+            const auto resident = moe::bind_banks(
+                descriptions.subspan(main_banks), backing,
+                std::span(plan.bank_devices_).subspan(main_banks));
+            banks.insert(banks.end(), resident.begin(), resident.end());
+        }
+        auto out = std::unique_ptr<ModelShard>(new ModelShard(
+            std::move(definition), std::move(backing), std::move(bound), std::move(banks),
+            std::move(plan.disk_ple_)));
+        out->rank_ = std::move(plan.rank_);
+        return out;
+    }
     auto bound = resolve_weights(std::move(pending), backing, plan.devices_);
-    auto banks = moe::bind_banks(definition->expert_banks(), backing, plan.bank_devices_);
+    banks      = moe::bind_banks(definition->expert_banks(), backing, plan.bank_devices_);
     auto out = std::unique_ptr<ModelShard>(new ModelShard(std::move(definition), std::move(backing),
                                                           std::move(bound), std::move(banks),
                                                           std::move(table)));

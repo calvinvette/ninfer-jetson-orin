@@ -49,7 +49,7 @@ private:
                                          std::shared_ptr<const ModelDefinition>, Device,
                                          std::optional<Device>, std::optional<ple::Placement>,
                                          std::shared_ptr<const ple::disk::Table>,
-                                         const artifact::Reader*);
+                                         const artifact::Reader*, bool);
     friend ResolvedLoadPlan resolve_rank_load(const artifact::Reader&,
                                               std::shared_ptr<const ModelDefinition>, RankPlan,
                                               Device, const artifact::Reader*);
@@ -58,7 +58,7 @@ private:
     ResolvedLoadPlan(const artifact::Reader&, const artifact::Reader&,
                      std::shared_ptr<const ModelDefinition>, artifact::MaterializationPlan,
                      std::optional<artifact::MaterializationPlan>, std::vector<Device>,
-                     std::vector<Device>, std::shared_ptr<const ple::disk::Table>);
+                     std::vector<Device>, std::shared_ptr<const ple::disk::Table>, bool = false);
     const artifact::Reader* reader_;
     const artifact::Reader* ple_reader_;
     std::shared_ptr<const ModelDefinition> definition_;
@@ -66,6 +66,7 @@ private:
     std::optional<artifact::MaterializationPlan> ple_materialization_;
     std::vector<Device> devices_, bank_devices_;
     std::shared_ptr<const ple::disk::Table> disk_ple_;
+    bool disk_experts_ = false;
     RankPlan rank_;
     std::vector<std::size_t> device_ple_requests_;
     std::optional<WeightSelection> selection_;
@@ -78,7 +79,7 @@ resolve_load(const artifact::Reader&, std::shared_ptr<const ModelDefinition>, De
              std::optional<Device> main_experts            = {},
              std::optional<ple::Placement> placement       = ple::Placement::Disk,
              std::shared_ptr<const ple::disk::Table> table = {},
-             const artifact::Reader* ple_reader            = nullptr);
+             const artifact::Reader* ple_reader            = nullptr, bool disk_experts = false);
 [[nodiscard]] std::unique_ptr<ModelShard> materialize_model(ResolvedLoadPlan&&, DeviceContext&,
                                                             const StartupObserver* = nullptr);
 [[nodiscard]] ResolvedLoadPlan resolve_rank_load(const artifact::Reader&,
