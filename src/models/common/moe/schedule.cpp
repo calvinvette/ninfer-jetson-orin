@@ -1,4 +1,5 @@
 #include "models/common/moe/schedule.h"
+#include "models/common/moe/file_schedule.h"
 #include "core/platform.h"
 #include <climits>
 #include <stdexcept>

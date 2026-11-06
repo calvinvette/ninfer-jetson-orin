@@ -94,6 +94,7 @@ add_library(ninfer_model_execution STATIC
   common/context/transfer.cpp
   common/moe/execution.cpp
   common/moe/schedule.cpp
+  common/moe/file_schedule.cpp
   qwen4/ple/hash.cpp
   qwen4/ple/upload.cpp
   qwen4/ple/disk/row_reader.cpp

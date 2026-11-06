@@ -4,6 +4,7 @@
 #include "models/qwen4/ple/placement.h"
 #include "models/qwen4/parallel/plan.h"
 #include "models/qwen4/session/planning.h"
+#include "models/common/moe/file_schedule.h"
 #include "core/platform.h"
 #include "models/common/context/storage.h"
 #include "ninfer/ops/sampling.h"
@@ -48,7 +49,8 @@ std::shared_ptr<const moe::Plan> describe_moe_plan(const execution::ModelProfile
     if (file_backed)
         for (auto& bank : banks)
             if (!bank.resident) bank.file_backed = true;
-    return moe::describe_plan(banks, layers);
+    return file_backed ? moe::describe_file_schedule(banks, layers)
+                       : moe::describe_plan(banks, layers);
 }
 
 namespace {
