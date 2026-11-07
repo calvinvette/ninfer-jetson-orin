@@ -52,6 +52,7 @@ struct Invocation {
     bool validate_operands     = false;
     bool workspace_intervals   = false;
     int token_axis             = 0; // Check zero-copy [D,H,T,B] with this T and B=t/T.
+    bool serial_column_parity   = false;
     std::string id;
 };
 
