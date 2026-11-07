@@ -39,6 +39,11 @@ set_tests_properties(ninfer_qwen4_mtp_batch_real_test PROPERTIES
 ninfer_add_test(ninfer_qwen4_loading_test
   SOURCES "${CMAKE_CURRENT_LIST_DIR}/test_loading.cpp"
   LIBRARIES ninfer_model_loading)
+ninfer_add_test(ninfer_qwen4_vision_oracle_test
+  SOURCES "${CMAKE_CURRENT_LIST_DIR}/test_vision_oracle.cpp"
+  LIBRARIES ninfer_model_execution)
+set_tests_properties(ninfer_qwen4_vision_oracle_test PROPERTIES
+  SKIP_RETURN_CODE 77 RUN_SERIAL TRUE LABELS "gpu" TIMEOUT 600)
 ninfer_add_test(ninfer_qwen4_state_test
   SOURCES "${CMAKE_CURRENT_LIST_DIR}/test_state.cpp"
   LIBRARIES ninfer_model_execution)
