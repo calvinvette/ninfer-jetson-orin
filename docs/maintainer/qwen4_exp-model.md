@@ -134,3 +134,8 @@ QSA（`prepare_update` / `indexer` / `sparse_gqa`）与 MTP 历史补齐（`qsa_
 末尾以 `scatter_ragged_last_columns` 与 `ops::gather` 完成 `sample_hidden` 写回及批量采样汇聚。
 图目录和节点选择属于 [Program](../../src/models/qwen4/program/)，
 不在文档维护 executable 数量或逐 shape 的分派表。
+
+文件型 NVFP4 experts 的 decode Graph 将 GPU router 与 expert compute 分成两个捕获段。Router
+段完成后把 expert IDs 交给 Host 调度，以更新有界缓存并准备文件范围；缓存就绪后，Compute 段
+在稳定的缓存视图上运行。该同步交接保留文件读取和缓存更新的所有权，同时让每段连续 GPU 工作
+保持可捕获。
