@@ -134,7 +134,8 @@ QsaRun TextRun::local_qsa(std::uint32_t i) {
     return QsaRun(roots_.input, parameters_.profile->local.qsa, std::get<QsaParameters>(p.mixer),
                   batch_, execution_.states.main_tail(state.state_index, batch_.source_offsets),
                   after, execution_.cache.layer(state.state_index), records, roots_.output, arena,
-                  cuda_, std::get_if<PackedPrefillState>(&update_));
+        cuda_, std::get_if<PackedPrefillState>(&update_),
+        std::holds_alternative<VerifyRecords>(update_));
 }
 
 void TextRun::mixer(std::uint32_t i, const QsaSubmit& submit) {
@@ -211,7 +212,8 @@ void TextRun::consume_ple(const Tensor& embedding) {
     ple(embedding, parameters_.profile->config.text, *p.ple, batch_,
         execution_.states.ple(batch_.source_offsets), after, records, p.layers[start].attention_hc,
         roots_.residual, roots_.normalized, execution_.workspace, cuda_,
-        std::get_if<PackedPrefillState>(&update_));
+        std::get_if<PackedPrefillState>(&update_),
+        std::holds_alternative<VerifyRecords>(update_));
 }
 
 void TextRun::enter_sequence_parallel() {

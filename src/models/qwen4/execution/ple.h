@@ -9,6 +9,6 @@ void ple(const Tensor& embedding, const TextConfig& c, const PleParameters&, con
          const ops::PleConvStateView& before, std::optional<ops::PleConvStateView> after,
          ops::PleConvRecordWindowView records, const HcParameters& next, Tensor& residual,
          Tensor& normalized, MemoryArena&, CudaExecutionView,
-         const PackedPrefillState* packed = nullptr);
+         const PackedPrefillState* packed = nullptr, bool serial_projection_columns = false);
 
 } // namespace ninfer::models::qwen4::execution

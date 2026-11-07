@@ -35,7 +35,8 @@ public:
     QsaRun(const Tensor&, const QsaConfig&, const QsaParameters&, BatchView,
            ops::QsaTailStateView before, std::optional<ops::QsaTailStateView> after,
            ops::QsaCacheView, ops::QsaRawRecordWriteView, Tensor output, MemoryArena&,
-           CudaExecutionView, const PackedPrefillState* = nullptr);
+           CudaExecutionView, const PackedPrefillState* = nullptr,
+           bool serial_projection_columns = false);
     void prepare();
     [[nodiscard]] QsaReadout readout(ops::ContextBucketRange);
     void finish();
@@ -55,6 +56,7 @@ private:
     MemoryArena& arena_;
     CudaExecutionView cuda_;
     const PackedPrefillState* packed_;
+    bool serial_projection_columns_;
     MemoryArena::Scope scope_;
     workspace::QsaBuffers buffers_;
 };

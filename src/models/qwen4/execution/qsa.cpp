@@ -9,9 +9,11 @@ namespace ninfer::models::qwen4::execution {
 QsaRun::QsaRun(const Tensor& input, const QsaConfig& c, const QsaParameters& p, BatchView batch,
                ops::QsaTailStateView before, std::optional<ops::QsaTailStateView> after,
                ops::QsaCacheView cache, ops::QsaRawRecordWriteView records, Tensor output,
-               MemoryArena& arena, CudaExecutionView cuda, const PackedPrefillState* packed)
+               MemoryArena& arena, CudaExecutionView cuda, const PackedPrefillState* packed,
+               bool serial_projection_columns)
     : input_(input), output_(output), config_(c), parameters_(p), batch_(batch), before_(before),
       after_(after), cache_(cache), records_(records), arena_(arena), cuda_(cuda), packed_(packed),
+      serial_projection_columns_(serial_projection_columns),
       scope_(arena.scope()), buffers_(workspace::qsa(arena, c, batch.tokens * batch.batch)) {}
 
 void QsaRun::prepare() {
@@ -25,21 +27,54 @@ void QsaRun::prepare() {
     {
         auto scratch = arena_.scope();
         if (const auto* main = std::get_if<SplitQsaProjection>(&parameters_.input)) {
-            const std::array qg{buffers_.query.view({qw, m}), buffers_.gate.view({qw, m})};
-            ops::linear_split(input_, main->query_gate, qg, arena_, cuda_);
+            if (!serial_projection_columns_) {
+                const std::array qg{buffers_.query.view({qw, m}), buffers_.gate.view({qw, m})};
+                ops::linear_split(input_, main->query_gate, qg, arena_, cuda_);
+            } else {
+                for (int col = 0; col < m; ++col) {
+                    const std::array qg{buffers_.query.view({qw, m}).slice(1, col, 1),
+                                        buffers_.gate.view({qw, m}).slice(1, col, 1)};
+                    ops::linear_split(input_.view({input_.ne[0], m}).slice(1, col, 1),
+                                      main->query_gate, qg, arena_, cuda_);
+                }
+            }
         } else {
-            const std::array all{buffers_.key.view({kw, m}),  buffers_.value.view({kw, m}),
-                                 buffers_.index_key,          buffers_.query.view({qw, m}),
-                                 buffers_.gate.view({qw, m}), buffers_.index_query.view({iq, m})};
-            ops::linear_split(input_, std::get<LinearParameters>(parameters_.input), all, arena_,
-                              cuda_);
+            const auto& linear = std::get<LinearParameters>(parameters_.input);
+            if (!serial_projection_columns_) {
+                const std::array all{buffers_.key.view({kw, m}),  buffers_.value.view({kw, m}),
+                                     buffers_.index_key,          buffers_.query.view({qw, m}),
+                                     buffers_.gate.view({qw, m}), buffers_.index_query.view({iq, m})};
+                ops::linear_split(input_, linear, all, arena_, cuda_);
+            } else {
+                for (int col = 0; col < m; ++col) {
+                    const std::array one{buffers_.key.view({kw, m}).slice(1, col, 1),
+                                         buffers_.value.view({kw, m}).slice(1, col, 1),
+                                         buffers_.index_key.view({ik, m}).slice(1, col, 1),
+                                         buffers_.query.view({qw, m}).slice(1, col, 1),
+                                         buffers_.gate.view({qw, m}).slice(1, col, 1),
+                                         buffers_.index_query.view({iq, m}).slice(1, col, 1)};
+                    ops::linear_split(input_.view({input_.ne[0], m}).slice(1, col, 1), linear,
+                                      one, arena_, cuda_);
+                }
+            }
         }
     }
     if (const auto* main = std::get_if<SplitQsaProjection>(&parameters_.input)) {
         auto scratch = arena_.scope();
-        const std::array kv{buffers_.key.view({kw, m}), buffers_.value.view({kw, m}),
-                            buffers_.index_query.view({iq, m}), buffers_.index_key};
-        ops::linear_split(input_, main->kv_index, kv, arena_, cuda_);
+        if (!serial_projection_columns_) {
+            const std::array kv{buffers_.key.view({kw, m}), buffers_.value.view({kw, m}),
+                                buffers_.index_query.view({iq, m}), buffers_.index_key};
+            ops::linear_split(input_, main->kv_index, kv, arena_, cuda_);
+        } else {
+            for (int col = 0; col < m; ++col) {
+                const std::array kv{buffers_.key.view({kw, m}).slice(1, col, 1),
+                                    buffers_.value.view({kw, m}).slice(1, col, 1),
+                                    buffers_.index_query.view({iq, m}).slice(1, col, 1),
+                                    buffers_.index_key.view({ik, m}).slice(1, col, 1)};
+                ops::linear_split(input_.view({input_.ne[0], m}).slice(1, col, 1),
+                                  main->kv_index, kv, arena_, cuda_);
+            }
+        }
     }
     auto query       = buffers_.query.view({d, qh, t, b});
     auto index_query = buffers_.index_query.view({id, ih, t, b});
