@@ -426,8 +426,13 @@ SparseGqaPlan select_plan(KvCacheStorage storage, std::int64_t queries, int batc
         if (queries >= sparse_gqa_direct_queries(heads, sms))
             return {prefix ? 64 : 32, 1,
                     prefix ? SparseGqaInstance::FullPrefix : SparseGqaInstance::Mma, false};
+#if defined(NINFER_TARGET_JETSON_ORIN)
+        const auto target =
+            std::max<std::int64_t>(1, (std::int64_t(sms) * 3 / 4 + batch - 1) / batch);
+#else
         const auto target =
             std::max<std::int64_t>(1, (std::int64_t(sms) * 3 / 4 + queries - 1) / queries);
+#endif
         int splits = 1;
         while (splits < target && splits < 32) splits *= 2;
         return {32, splits, SparseGqaInstance::Mma, true};
