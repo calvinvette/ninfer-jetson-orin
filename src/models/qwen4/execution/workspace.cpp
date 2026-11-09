@@ -59,8 +59,10 @@ std::size_t body(const ModelProfile& p, const EngineOptions& options, int first,
                                                                   minimum, columns));
     } else if (p.text.ple) {
         auto scope = a.scope();
-        (void)workspace::ple(a, p.config.text, columns, ragged);
+        const auto grouped_batch = !prefill && last > 1 ? batch : 0;
+        (void)workspace::ple(a, p.config.text, columns, ragged, grouped_batch);
         scratch(linear(*p.text.ple, minimum, columns));
+        if (grouped_batch > 0) scratch(linear(*p.text.ple, grouped_batch, grouped_batch));
         if (!ragged)
             scratch(ops::ple_gate_conv_add_workspace_capacity_bytes(
                 dimension(p.config.text.hidden), last, batch, prefill || last == 1));
