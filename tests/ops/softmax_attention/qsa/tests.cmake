@@ -19,8 +19,16 @@ ninfer_add_op_test(ninfer_qsa_indexer_test
   SOURCES "${CMAKE_CURRENT_LIST_DIR}/test_indexer.cpp"
   LIBRARIES ninfer_ops CUDA::cuda_driver)
 
-ninfer_add_op_test(ninfer_qsa_sparse_gqa_test
-  PROCESSORS 2 COST 95
-  SOURCES "${CMAKE_CURRENT_LIST_DIR}/test_sparse_gqa.cpp"
-  LIBRARIES ninfer_ops CUDA::cuda_driver
-  FORMATS bf16 int8 fp8 nvfp4 k8v4)
+if(NINFER_TARGET STREQUAL "jetson_orin")
+  ninfer_add_op_test(ninfer_qsa_sparse_gqa_test
+    PROCESSORS 2 COST 95
+    SOURCES "${CMAKE_CURRENT_LIST_DIR}/test_sparse_gqa.cpp"
+    LIBRARIES ninfer_ops CUDA::cuda_driver
+    FORMATS bf16 int8)
+else()
+  ninfer_add_op_test(ninfer_qsa_sparse_gqa_test
+    PROCESSORS 2 COST 95
+    SOURCES "${CMAKE_CURRENT_LIST_DIR}/test_sparse_gqa.cpp"
+    LIBRARIES ninfer_ops CUDA::cuda_driver
+    FORMATS bf16 int8 fp8 nvfp4 k8v4)
+endif()
