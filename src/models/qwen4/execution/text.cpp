@@ -134,8 +134,7 @@ QsaRun TextRun::local_qsa(std::uint32_t i) {
     return QsaRun(roots_.input, parameters_.profile->local.qsa, std::get<QsaParameters>(p.mixer),
                   batch_, execution_.states.main_tail(state.state_index, batch_.source_offsets),
                   after, execution_.cache.layer(state.state_index), records, roots_.output, arena,
-        cuda_, std::get_if<PackedPrefillState>(&update_),
-        std::holds_alternative<VerifyRecords>(update_));
+                  cuda_, std::get_if<PackedPrefillState>(&update_), false);
 }
 
 void TextRun::mixer(std::uint32_t i, const QsaSubmit& submit) {
