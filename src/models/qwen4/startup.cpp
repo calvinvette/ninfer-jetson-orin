@@ -70,6 +70,17 @@ Startup::Startup(const artifact::Reader& definition_source, const artifact::Read
     placements_.push_back({WeightPlacement::Resident,
                            resident.materialization().device_capacity_bytes,
                            resident.materialization().host_capacity_bytes});
+#if NINFER_TARGET_JETSON_ORIN
+    if (definition_->config().text.is_moe() && definition_->config().text.hidden == 2048) {
+        disk_offload_ = describe_moe_plan(*disk_profile_, options.moe, true);
+        if (disk_offload_) {
+            const auto disk = resolve_load(reader_, definition_, device, {}, ple::Placement::Disk,
+                                           {}, &ple_reader(), true);
+            placements_.push_back({WeightPlacement::DiskExperts, disk.device_capacity_bytes(),
+                                   disk.host_capacity_bytes()});
+        }
+    }
+#endif
     offload_ = describe_moe_plan(*disk_profile_, options.moe);
     if (offload_) {
         const auto host = resolve_load(reader_, definition_, device, Device::cpu(),
@@ -87,7 +98,8 @@ Startup::plan(DeviceContext& device, const EngineOptions& options, WeightPlaceme
     if (options.ple_placement == PlePlacement::Host ||
         (materialized && materialized->ple_placement == ple::Placement::Host))
         ple::require_host_placement();
-    const auto experts = placement == WeightPlacement::HostExperts ? offload_ : nullptr;
+    const auto experts = placement == WeightPlacement::DiskExperts ? disk_offload_
+                         : placement == WeightPlacement::HostExperts ? offload_ : nullptr;
     if (placement == WeightPlacement::HostExperts && !experts) return {};
 
     const auto try_plan =
@@ -145,7 +157,8 @@ std::unique_ptr<ModelShard> Startup::materialize(DeviceContext& device, const Ex
     auto resolved        = resolve_load(
         reader_, definition_, device.device(),
         plan.placement == WeightPlacement::HostExperts ? Device::cpu() : device.device(), placement,
-        placement == ple::Placement::Disk ? disk_table_ : nullptr, &ple_reader());
+        placement == ple::Placement::Disk ? disk_table_ : nullptr, &ple_reader(),
+        plan.placement == WeightPlacement::DiskExperts);
     auto model = materialize_model(std::move(resolved), device, &observer);
     profile    = plan.sequence.profile;
     return model;

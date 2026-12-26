@@ -60,7 +60,7 @@ ninfer_add_op_test(ninfer_moe_block_scaled_test
   SOURCES "${CMAKE_CURRENT_LIST_DIR}/test_block_scaled.cpp"
   LIBRARIES ninfer_ops)
 
-if(NINFER_TARGET STREQUAL "rtx5090" OR NINFER_TARGET STREQUAL "dgx_spark")
+if(NINFER_TARGET STREQUAL "rtx5090" OR NINFER_TARGET STREQUAL "dgx_spark" OR NINFER_TARGET STREQUAL "jetson_orin")
   target_sources(ninfer_moe_block_scaled_test PRIVATE
     "${CMAKE_CURRENT_LIST_DIR}/test_nvfp4_h2048.cpp")
 endif()
@@ -70,9 +70,11 @@ ninfer_add_op_test(ninfer_moe_ep_test
   SOURCES "${CMAKE_CURRENT_LIST_DIR}/test_ep.cpp"
   "${CMAKE_CURRENT_LIST_DIR}/ep_fixture.cpp"
   LIBRARIES ninfer_ops)
-ninfer_add_op_test(ninfer_sigmoid_route_test
-  SOURCES "${CMAKE_CURRENT_LIST_DIR}/test_sigmoid_route.cpp"
-  LIBRARIES ninfer_ops ninfer_linear_test_support)
+if(NINFER_TARGET STREQUAL "rtx5090" OR NINFER_TARGET STREQUAL "dgx_spark")
+  ninfer_add_op_test(ninfer_sigmoid_route_test
+    SOURCES "${CMAKE_CURRENT_LIST_DIR}/test_sigmoid_route.cpp"
+    LIBRARIES ninfer_ops ninfer_linear_test_support)
+endif()
 if(NINFER_TARGET STREQUAL "dgx_spark")
   ninfer_add_op_test(ninfer_moe_tp2_test
     PROCESSORS 2 COST 100

@@ -62,12 +62,13 @@ ResolvedLoadPlan resolve_load(const artifact::Reader& reader,
         banks[w.bank.index] = expert_device;
     }
     if (definition->weights().mtp) {
-        const auto& w = definition->weights().mtp->layer.moe;
-        for (const auto id : {w.gate, w.up, w.down}) {
-            devices[id.index] = disk_experts ? cuda : expert_device;
-            if (!disk_experts) expert_weights[id.index] = true;
+        if (const auto* w = std::get_if<MoeWeights>(&definition->weights().mtp->layer.ffn)) {
+            for (const auto id : {w->gate, w->up, w->down}) {
+                devices[id.index] = disk_experts ? cuda : expert_device;
+                if (!disk_experts) expert_weights[id.index] = true;
+            }
+            banks[w->bank.index] = disk_experts ? cuda : expert_device;
         }
-        banks[w.bank.index] = disk_experts ? cuda : expert_device;
     }
     std::vector<artifact::PlacementRequest> requests;
     for (std::size_t i = 0; i < devices.size(); ++i)
@@ -238,8 +239,9 @@ std::unique_ptr<ModelShard> materialize_model(ResolvedLoadPlan&& plan, DeviceCon
     if (plan.disk_experts_) {
         std::vector<bool> expert_weights(definition->weight_data().size());
         for (const auto& layer : definition->weights().text.layers)
-            for (const auto id : {layer.moe.gate, layer.moe.up, layer.moe.down})
-                expert_weights[id.index] = true;
+            if (const auto* moe = std::get_if<MoeWeights>(&layer.ffn))
+                for (const auto id : {moe->gate, moe->up, moe->down})
+                    expert_weights[id.index] = true;
         std::vector<BoundWeight> bound;
         bound.reserve(pending.size());
         for (std::size_t i = 0; i < pending.size(); ++i) {
@@ -260,7 +262,7 @@ std::unique_ptr<ModelShard> materialize_model(ResolvedLoadPlan&& plan, DeviceCon
             objects.push_back(bank.down.object);
         }
         auto files = std::make_shared<artifact::FileBacking>(
-            artifact::prepare_file_backing(*plan.reader_, objects));
+            artifact::prepare_file_backing(*plan.reader_, objects, io::ReadMode::Buffered));
         const auto descriptions = definition->expert_banks();
         banks = moe::bind_file_banks(descriptions.first(main_banks), std::move(files));
         if (descriptions.size() > main_banks) {
@@ -271,7 +273,7 @@ std::unique_ptr<ModelShard> materialize_model(ResolvedLoadPlan&& plan, DeviceCon
         }
         auto out = std::unique_ptr<ModelShard>(new ModelShard(
             std::move(definition), std::move(backing), std::move(bound), std::move(banks),
-            std::move(plan.disk_ple_)));
+            std::move(table)));
         out->rank_ = std::move(plan.rank_);
         return out;
     }

@@ -32,7 +32,7 @@ __device__ __forceinline__ void dot_group(GroupPair packed, uint4 x0, uint4 x1, 
     const int2 codes          = Part == 0 ? make_int2(packed.codes.x, packed.codes.y)
                                           : make_int2(packed.codes.z, packed.codes.w);
     const unsigned scale_code = (packed.scales >> (8 * Part)) & 255;
-#if __CUDACC_VER_MAJOR__ > 13 || (__CUDACC_VER_MAJOR__ == 13 && __CUDACC_VER_MINOR__ >= 2)
+#if __CUDA_ARCH__ >= 1000 && (__CUDACC_VER_MAJOR__ > 13 || (__CUDACC_VER_MAJOR__ == 13 && __CUDACC_VER_MINOR__ >= 2))
     // An E2M1 times E4M3 product is exactly representable in BF16.
     const unsigned short scale_pair = scale_code * 257;
     unsigned scale;

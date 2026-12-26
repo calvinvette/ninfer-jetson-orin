@@ -4,9 +4,20 @@
 
 namespace ninfer::ops::detail::moe_routed {
 
+#if NINFER_TARGET_JETSON_ORIN
+const ShapePolicy& nvfp4_h2048_i512_e256_k8() {
+    static const ShapePolicy policy{
+        .select = [](const SwiGLUProfile&, int, int) {
+            return Plan{.implementation = Implementation::Nvfp4H2048};
+        },
+        .allocation_boundaries = {}};
+    return policy;
+}
+#endif
+
 const ShapePolicy& shape_dispatch(const RoutedSwiGLUProfile& profile) {
     validate_expert_profile(profile);
-#if NINFER_TARGET_RTX5090 || NINFER_TARGET_SPARK
+#if NINFER_TARGET_RTX5090 || NINFER_TARGET_SPARK || NINFER_TARGET_JETSON_ORIN
     if (profile.ffn.hidden == 2048 && profile.ffn.down_type == QType::NVFP4)
         return nvfp4_h2048_i512_e256_k8();
 #endif

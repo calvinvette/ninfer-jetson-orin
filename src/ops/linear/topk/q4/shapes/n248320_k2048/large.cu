@@ -1,5 +1,6 @@
 #include "core/platform.h"
 #include "ops/linear/topk/dispatch.h"
+#if !NINFER_TARGET_JETSON_ORIN
 #include "ops/linear/topk/epilogue.cuh"
 #include "ops/linear/kernels/q4/q4_a16_tma_prefetch.cuh"
 
@@ -37,3 +38,10 @@ LinearTopKPlan select_topk_q4_n248320_k2048_tma(int columns) {
 }
 #endif
 } // namespace ninfer::ops::detail
+#else
+namespace ninfer::ops::detail {
+LinearTopKPlan select_topk_q4_n248320_k2048_large() {
+    return select_topk_q4_n248320_k2048_mma(128);
+}
+} // namespace ninfer::ops::detail
+#endif

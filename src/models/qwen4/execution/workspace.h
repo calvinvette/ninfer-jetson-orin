@@ -120,8 +120,9 @@ PleBuffers ple(Arena& a, const TextConfig& c, std::int32_t m, bool prefill,
     return {a.alloc(DType::BF16, {dimension(c.residual_width() + c.hidden), m}),
             a.alloc(DType::BF16, {h, streams, m}),
             prefill ? a.alloc(DType::BF16, {channels, m}) : Tensor{},
-            grouped_batch > 0 ? a.alloc(DType::BF16, {dimension(c.ple.embedding), grouped_batch})
-                             : Tensor{},
+            grouped_batch > 0 && c.ple
+                ? a.alloc(DType::BF16, {dimension(c.ple->embedding), grouped_batch})
+                : Tensor{},
             grouped_batch > 0
                 ? a.alloc(DType::BF16,
                           {dimension(c.residual_width() + c.hidden), grouped_batch})

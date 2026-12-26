@@ -561,7 +561,7 @@ int serial_window_parity(DeviceContext& device, KvCacheStorage storage) {
 
     const auto launch = [&](Fixture& f) {
         const auto bytes = ops::qsa_sparse_gqa_workspace_capacity_bytes(
-            storage, f.q_heads, f.kv_heads, f.T, f.T, f.B, f.envelope,
+            storage, f.q_heads, f.kv_heads, f.bucket, f.B, f.T, f.T,
             device.execution_view().multiprocessor_count());
         GuardedDeviceBuffer scratch(std::max<std::size_t>(bytes, 256));
         MemoryArena arena(scratch.span().subspan(0, std::max<std::size_t>(bytes, 256)));

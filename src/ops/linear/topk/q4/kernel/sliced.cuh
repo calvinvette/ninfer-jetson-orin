@@ -42,10 +42,15 @@ using Q4GroupedWarpSort = cub::WarpMergeSort<std::uint64_t, 4, 32>;
 __device__ __forceinline__ unsigned q4_pair_to_bf16x2(std::uint8_t code) {
     const unsigned lo     = (static_cast<unsigned>(code) & 15u) ^ 8u;
     const unsigned hi     = (static_cast<unsigned>(code) >> 4) ^ 8u;
+#if __CUDA_ARCH__ < 900
+    return __bfloat16_as_ushort(__int2bfloat16_rn(int(lo) - 8)) |
+           (unsigned(__bfloat16_as_ushort(__int2bfloat16_rn(int(hi) - 8))) << 16);
+#else
     const unsigned biased = (lo | (hi << 16)) | 0x43004300u;
     unsigned result;
     asm("sub.rn.bf16x2 %0, %1, %2;" : "=r"(result) : "r"(biased), "r"(0x43084308u));
     return result;
+#endif
 }
 
 __device__ __forceinline__ int q4_topk_swizzle(int row, int col) {

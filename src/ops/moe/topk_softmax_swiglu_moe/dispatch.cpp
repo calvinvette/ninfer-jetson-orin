@@ -1,8 +1,22 @@
+#include "ops/moe/topk_softmax_route/dispatch.h"
 #include "core/platform.h"
 #include "ops/moe/topk_softmax_swiglu_moe/dispatch.h"
 #include "ops/moe/operands.h"
 
 namespace ninfer::ops::detail::moe_complete {
+
+#if NINFER_TARGET_JETSON_ORIN
+const ShapePolicy& nvfp4_h2048_i512_e256_k8() {
+    static const ShapePolicy policy{
+        .select = [](int tokens, int, ExpertSubsetKind) {
+            auto router = moe_route::select_h2048_e256_k8(tokens);
+            router.programmatic = false;
+            return Plan{.implementation = kernel::ExpertImplementation::Nvfp4H2048, .router = router};
+        },
+        .allocation_boundaries = moe_route::allocation_boundaries()};
+    return policy;
+}
+#endif
 
 const ShapePolicy& shape_dispatch(const MoeProfile& profile) {
     validate_moe_profile(profile);
@@ -11,7 +25,7 @@ const ShapePolicy& shape_dispatch(const MoeProfile& profile) {
         return profile.routed.ffn.down_type == QType::NVFP4 ? nvfp4_h2560_i320_e512_k10()
                                                             : fp8_h2560_i320_e512_k10();
 #endif
-#if NINFER_TARGET_RTX5090 || NINFER_TARGET_SPARK
+#if NINFER_TARGET_RTX5090 || NINFER_TARGET_SPARK || NINFER_TARGET_JETSON_ORIN
     if (profile.routed.ffn.hidden == 2048 && profile.routed.ffn.down_type == QType::NVFP4)
         return nvfp4_h2048_i512_e256_k8();
 #endif

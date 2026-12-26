@@ -11,9 +11,9 @@ namespace {
 using namespace sampling_detail;
 using namespace common;
 
-constexpr int kBlockThreads    = 256;
-constexpr int kSmallTile       = 2048; // 256 * 8
-constexpr int kWideTile        = 4096; // 256 * 16
+constexpr int kBlockThreads = 256;
+constexpr int kSmallTile = kBlockThreads * 8;
+constexpr int kWideTile = kBlockThreads * 16;
 constexpr int kWideTileColumns = 4;
 constexpr int kColumnSlab      = 65535;
 constexpr int kMergeFanInSmall = (kBlockThreads * 8) / kSamplerCandidateCap;  // 102
@@ -31,7 +31,11 @@ Plan plan(int rows, std::int64_t columns, int cap, bool relative_lse) {
     if (rows <= 0 || columns <= 0 || (cap != 1 && cap != kSamplerCandidateCap))
         throw std::invalid_argument("vocabulary_candidates: invalid workspace profile");
     columns            = std::min(columns, std::int64_t(kColumnSlab));
-    const int tile     = rows > kSmallTile && columns >= kWideTileColumns ? kWideTile : kSmallTile;
+#if NINFER_TARGET_JETSON_ORIN
+    const int tile = kSmallTile;
+#else
+    const int tile = rows > kSmallTile && columns >= kWideTileColumns ? kWideTile : kSmallTile;
+#endif
     const int partials = (rows - 1) / tile + 1;
     const auto bytes   = [&](int lists) {
         return (std::size_t(lists) * columns * (cap + relative_lse) * 8 + 255) & ~std::size_t(255);
@@ -495,11 +499,14 @@ void select_candidates(const Tensor& logits, int token_begin, int token_domain,
         auto* result    = output + offset * out.ne[0];
         auto* partial   = selected.partials == 1 ? result : first;
         const dim3 grid(selected.partials, width);
+#if !NINFER_TARGET_JETSON_ORIN
         if (selected.tile == kWideTile) {
             threshold_partial<16, RelativeLse, 3><<<grid, kBlockThreads, 0, stream>>>(
                 static_cast<const __nv_bfloat16*>(logits.data), rows, token_begin, token_domain,
                 configs, valid_ptr, draft_rows, tokens, offset, partial, selected.partials, cap);
-        } else {
+        } else
+#endif
+        {
             threshold_partial<8, RelativeLse, 4><<<grid, kBlockThreads, 0, stream>>>(
                 static_cast<const __nv_bfloat16*>(logits.data), rows, token_begin, token_domain,
                 configs, valid_ptr, draft_rows, tokens, offset, partial, selected.partials, cap);

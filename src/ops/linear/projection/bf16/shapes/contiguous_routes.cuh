@@ -22,7 +22,13 @@ struct Bf16ContiguousRoutes {
 
     template <class S, class Epilogue = LinearIdentityEpilogue>
     static Bf16Launch tma() {
+#if defined(NINFER_TARGET_JETSON_ORIN)
+        // The shared shape tables also describe SM90 routes. The launch wrapper
+        // maps those routes onto an SM87-compatible cp.async MMA schedule.
         return launch_bf16_tma_mma<S, Epilogue>;
+#else
+        return launch_bf16_tma_mma<S, Epilogue>;
+#endif
     }
 };
 

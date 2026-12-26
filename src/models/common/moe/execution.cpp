@@ -5,7 +5,7 @@ namespace ninfer::models::moe {
 namespace {
 bool tokenwise_nvfp4(const ops::MoeProfile& profile) {
 #if NINFER_TARGET_JETSON_ORIN
-    return profile.routed.ffn.gate_up_type == QType::NVFP4;
+    return profile.routed.ffn.hidden == 2560 && profile.routed.ffn.gate_up_type == QType::NVFP4;
 #else
     (void)profile;
     return false;
@@ -38,7 +38,7 @@ void execute(const Tensor& hidden, const Parameters& parameters,
             const auto input_token = hidden.slice(1, token, 1);
             auto output_token = output.slice(1, token, 1);
             ops::topk_softmax_swiglu_moe(input_token, parameters.profile, weights,
-                                         parameters.subset, epilogue, output_token, scratch,
+                                         parameters.subset, epilogue, output_token, {}, scratch,
                                          execution, hints);
         }
     } else {

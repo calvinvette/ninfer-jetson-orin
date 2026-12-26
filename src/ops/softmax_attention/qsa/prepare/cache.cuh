@@ -141,9 +141,8 @@ __device__ __forceinline__ void store_nvfp4_contiguous(const float (&values)[8],
     if (scale.code) {
 #pragma unroll
         for (int i = 0; i < 4; ++i) {
-            const float2 pair = make_float2(__fdiv_rn(values[2 * i], scale.represented),
-                                            __fdiv_rn(values[2 * i + 1], scale.represented));
-            word |= unsigned(__nv_cvt_float2_to_fp4x2(pair, __NV_E2M1, cudaRoundNearest))
+            const float2 pair = make_float2(values[2 * i], values[2 * i + 1]);
+            word |= unsigned(common::quantize_nvfp4_mul_activation_pair(pair, 1.0F, scale.code))
                     << (8 * i);
         }
     }

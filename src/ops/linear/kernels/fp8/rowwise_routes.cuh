@@ -81,14 +81,21 @@ struct Fp8A8Route {
 
     template <class Schedule>
     static constexpr Fp8A8Route mma(int last) {
+#if defined(NINFER_TARGET_JETSON_ORIN)
+        return {last, nullptr};
+#else
         return {last, [](const Fp8A8Operands& p, Output out, cudaStream_t stream, float*) {
                     launch_fp8_a8_mma<Fp8Rtx5090Schedule<Schedule, N, K>>(
                         p, out, LinearIdentityEpilogue{}, stream);
                 }};
+#endif
     }
 
     template <class Schedule>
     static constexpr Fp8A8Route tma(int last) {
+#if defined(NINFER_TARGET_JETSON_ORIN)
+        return {last, nullptr};
+#else
         Budget budget = nullptr;
         if constexpr (Schedule::kSplitWaveCtas > 0) budget = fp8_split_k_budget<N, K, Schedule>;
         return {last,
@@ -97,6 +104,7 @@ struct Fp8A8Route {
                         p, out, LinearIdentityEpilogue{}, stream, partials);
                 },
                 budget};
+#endif
     }
 };
 
@@ -105,6 +113,15 @@ struct Fp8RowwiseDispatch {
     using Route  = std::remove_cvref_t<decltype(Routes[0])>;
     using Output = typename Route::OutputType;
 
+#if defined(NINFER_TARGET_JETSON_ORIN)
+    // SM87 supports FP8 storage with BF16 activations, but no FP8 MMA or TMA.
+    static bool uses_a8(int, int) { return false; }
+    static std::size_t partial_capacity(int, int) { return 0; }
+    static std::size_t capacity(LinearPolicy, int, int) { return 0; }
+    static void launch_a8(const Tensor&, const Weight&, Output, Fp8A8Workspace, cudaStream_t) {
+        throw std::logic_error("FP8 A8 is unavailable on SM87");
+    }
+#else
     static bool uses_a8(int, int last) { return last >= FirstA8; }
 
     static std::size_t partial_capacity(int first, int last) {
@@ -121,6 +138,7 @@ struct Fp8RowwiseDispatch {
         launch_quantized(route, x, w, out, scratch, stream);
     }
 
+#endif
     static void launch_split(const Tensor& x, const Weight& w, LinearPolicy policy,
                              std::span<const Tensor> outputs, MemoryArena* workspace,
                              cudaStream_t stream,
@@ -128,6 +146,9 @@ struct Fp8RowwiseDispatch {
         Output out{};
         for (std::size_t i = 0; i < std::size(out.data); ++i)
             out.data[i] = static_cast<__nv_bfloat16*>(outputs[i].data);
+#if defined(NINFER_TARGET_JETSON_ORIN)
+        a16(fp8_a16_operands(x, w), out, stream);
+#else
         const int tokens = x.ne[1];
         if (!allows_a8(policy) || !uses_a8(tokens, tokens))
             return a16(fp8_a16_operands(x, w), out, stream);
@@ -138,6 +159,7 @@ struct Fp8RowwiseDispatch {
         const auto scratch =
             allocate_fp8_a8_workspace(*workspace, tokens, Route::kInputRows, partials);
         launch_quantized(route, x, w, out, scratch, stream);
+#endif
     }
 
 private:

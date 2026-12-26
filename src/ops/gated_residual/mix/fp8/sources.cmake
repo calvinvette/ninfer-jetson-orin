@@ -9,4 +9,6 @@ if(NINFER_TARGET STREQUAL "rtx5090")
 elseif(NINFER_TARGET STREQUAL "dgx_spark")
   target_sources(ninfer_ops_non_rdc PRIVATE
     "${CMAKE_CURRENT_LIST_DIR}/dgx_spark/h2048.cu")
+elseif(NINFER_TARGET STREQUAL "jetson_orin")
+  target_sources(ninfer_ops PRIVATE "${CMAKE_CURRENT_LIST_DIR}/jetson_orin/h2048.cu")
 endif()

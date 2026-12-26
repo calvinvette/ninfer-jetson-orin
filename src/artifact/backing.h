@@ -32,11 +32,12 @@ public:
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
-    friend FileBacking prepare_file_backing(const Reader&, std::span<const ObjectHandle>);
+    friend FileBacking prepare_file_backing(const Reader&, std::span<const ObjectHandle>, io::ReadMode);
 };
 
 [[nodiscard]] FileBacking prepare_file_backing(const Reader& reader,
-                                               std::span<const ObjectHandle> objects);
+                                               std::span<const ObjectHandle> objects,
+                                               io::ReadMode mode = io::ReadMode::Direct);
 
 // Allocation-free range mapping. Returned segment destinations are relative to this request.
 // Use object.segments.size() as an upper bound for output capacity; zero bytes yields zero parts.

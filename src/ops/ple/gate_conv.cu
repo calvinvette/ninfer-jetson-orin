@@ -11,6 +11,9 @@ namespace {
 bool compact_gate(int features) { return NINFER_TARGET_SPARK && features == kFeatures128; }
 
 bool cluster_window(int features, int tokens, int batch) {
+#if defined(NINFER_TARGET_JETSON_ORIN)
+    if (tokens > 1) return false;
+#endif
     const auto columns = std::int64_t(tokens) * batch;
     if (compact_gate(features)) return tokens <= 8 && columns <= 32;
     return columns <= 8;
@@ -57,8 +60,12 @@ __launch_bounds__(Block) void gate_conv_kernel(const __grid_constant__ FusedArgu
     __shared__ __align__(16) __nv_bfloat16 recent[H];
     __shared__ float sums[Block / 32], inverse;
 
+#if defined(NINFER_TARGET_JETSON_ORIN)
+    const int t = 0;
+#else
     const auto cluster = cooperative_groups::this_cluster();
     const int t        = Cluster == 1 ? 0 : cluster.block_rank();
+#endif
     const int s = blockIdx.x / Cluster, b = blockIdx.y;
     const auto& g   = a.gate;
     const int count = g.valid[b];
@@ -74,15 +81,19 @@ __launch_bounds__(Block) void gate_conv_kernel(const __grid_constant__ FusedArgu
                         (std::int64_t(g.offsets[b]) + t) * g.record_token + s * H + d);
         });
     }
+#if !defined(NINFER_TARGET_JETSON_ORIN)
     if constexpr (Cluster > 1) cluster.sync();
+#endif
 
     const bool update   = a.after && (!a.live || a.live[b]);
     const auto* history = count || update ? a.history + a.source[b] / 2 + s * H : nullptr;
     const auto column   = [&](int pos) -> const __nv_bfloat16* {
         if (pos < 0) return history + (pos + kHistory) * channels;
+#if !defined(NINFER_TARGET_JETSON_ORIN)
         if constexpr (Cluster > 1) {
             if (pos != t) return cluster.map_shared_rank(recent, pos);
         }
+#endif
         return recent;
     };
 
@@ -147,6 +158,9 @@ __launch_bounds__(Block) void gate_conv_kernel(const __grid_constant__ FusedArgu
                 for (int d = threadIdx.x * Width; d < H; d += Block * Width)
                     Vec::load(column(count - kHistory + j) + d).store(after + j * channels + d);
         }
+#if defined(NINFER_TARGET_JETSON_ORIN)
+    }
+#else
     } else {
         constexpr int columns_per_cta = (kHistory + Cluster - 1) / Cluster;
         Vec tail[columns_per_cta][items];
@@ -155,7 +169,7 @@ __launch_bounds__(Block) void gate_conv_kernel(const __grid_constant__ FusedArgu
             for (int c = 0; c < columns_per_cta; ++c) {
                 const int j = c * Cluster + t;
                 if (j >= kHistory) continue;
-                const auto* from = column(count - kHistory + j);
+                const __nv_bfloat16* from = column(count - kHistory + j);
 #pragma unroll
                 for (int i = 0; i < items; ++i) {
                     const int d = (threadIdx.x + i * Block) * Width;
@@ -179,6 +193,7 @@ __launch_bounds__(Block) void gate_conv_kernel(const __grid_constant__ FusedArgu
             }
         }
     }
+#endif
 }
 
 template <int H, int Width, int Cluster, int Block>
@@ -212,10 +227,14 @@ void launch_fused(const FusedArguments& a, bool wide, cudaStream_t stream) {
             launch_window<H, 1, Cluster, 256>(a, stream);
         }
     };
+#if defined(NINFER_TARGET_JETSON_ORIN)
+    launch.template operator()<1>();
+#else
     if (a.gate.tokens == 1) return launch.template operator()<1>();
     if (a.gate.tokens == 2) return launch.template operator()<2>();
     if (a.gate.tokens <= 4) return launch.template operator()<4>();
     launch.template operator()<8>();
+#endif
 }
 } // namespace
 } // namespace ninfer::ops::detail::ple

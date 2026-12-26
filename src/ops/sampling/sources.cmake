@@ -1,5 +1,8 @@
-target_sources(ninfer_ops PRIVATE
+target_sources(ninfer_ops_non_rdc PRIVATE
   "${CMAKE_CURRENT_LIST_DIR}/selection.cu"
+)
+
+target_sources(ninfer_ops PRIVATE
   "${CMAKE_CURRENT_LIST_DIR}/decision.cu"
   "${CMAKE_CURRENT_LIST_DIR}/candidate_path/entry.cpp"
   "${CMAKE_CURRENT_LIST_DIR}/candidate_path/execute.cpp"

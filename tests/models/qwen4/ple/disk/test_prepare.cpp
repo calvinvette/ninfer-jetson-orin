@@ -509,11 +509,12 @@ constexpr std::uint32_t ragged_tokens = 8;
 void compare_pair(const disk::Table& source, const Input& input) {
     require(input.tokens == 2 && input.batch == 1 && input.valid[0] == 2,
             "pair mode requires one valid two-token row");
-    HostBuffer wide_output(2 * kEmbeddingBytes), serial_output(2 * kEmbeddingBytes);
+    const auto embedding_elements = RowGeometry{160}.embedding_elements();
+    const auto embedding_bytes = embedding_elements * sizeof(std::uint16_t);
+    HostBuffer wide_output(2 * embedding_bytes), serial_output(2 * embedding_bytes);
     const std::array outputs{wide_output.span(), serial_output.span()};
-    disk::PrepareService service(source, input.eos,
-                                 {.max_positions = 2, .io_depth = 4, .cache_bytes = 512},
-                                 outputs);
+    PrepareService service(source, input.eos,
+                           {.max_positions = 2, .io_depth = 4, .cache_bytes = 512}, outputs);
     const auto wide = prepare(service, input);
     service.seal(wide, std::array<std::uint32_t, 1>{2});
     const auto& original = input.rows[0];
@@ -525,7 +526,7 @@ void compare_pair(const disk::Table& source, const Input& input) {
         serial_id};
     std::optional<Ticket> serial;
     until([&] {
-        serial = service.prepare(1, std::span(&serial_row, 1));
+        serial = service.prepare(1, 1, std::span(&serial_row, 1));
         return serial.has_value();
     });
     service.seal(*serial, std::array<std::uint32_t, 1>{1});
@@ -535,7 +536,7 @@ void compare_pair(const disk::Table& source, const Input& input) {
     const auto serial_embedding = service.embedding(*serial);
     const auto* wide_words = static_cast<const std::uint16_t*>(wide_embedding.values.data);
     const auto* serial_words = static_cast<const std::uint16_t*>(serial_embedding.values.data);
-    require(std::memcmp(wide_words + kEmbeddingElements, serial_words, kEmbeddingBytes) == 0,
+    require(std::memcmp(wide_words + embedding_elements, serial_words, embedding_bytes) == 0,
             "MTP candidate PLE embedding differs from serial one-token preparation");
     std::cout << "PASS real PLE embedding equality for wide candidate and serial input\n";
     service.release(wide);

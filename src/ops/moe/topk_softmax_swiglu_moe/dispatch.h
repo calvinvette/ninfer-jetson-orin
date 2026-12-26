@@ -5,7 +5,6 @@
 #include "ops/moe/kernels/cuda/block_scaled/launch.h"
 
 #include <algorithm>
-#include <algorithm>
 #include <span>
 
 namespace ninfer::ops::detail::moe_complete {
@@ -29,13 +28,8 @@ struct ShapePolicy {
 
     int slice_tokens(ExpertSubsetKind subset) const {
         return subset == ExpertSubsetKind::MaskOnes || subset == ExpertSubsetKind::MaskZeros
-<<<<<<< HEAD
-                   ? masked_slice_tokens
-                   : all_slice_tokens;
-=======
-                   ? std::min(decode_slice_tokens, masked_slice_tokens)
-                   : decode_slice_tokens;
->>>>>>> 12f128154 (fix(moe): slice Orin decode cohorts to kernel width)
+                   ? std::min({all_slice_tokens, decode_slice_tokens, masked_slice_tokens})
+                   : std::min(all_slice_tokens, decode_slice_tokens);
     }
 };
 

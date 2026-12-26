@@ -15,7 +15,7 @@
 namespace ninfer::ops::detail::gated_delta_net::chunked {
 namespace {
 
-#if NINFER_TARGET_SPARK
+#if NINFER_TARGET_SPARK || NINFER_TARGET_JETSON_ORIN
 namespace staged {
 struct PrepareShared {
     QkChunk qk;
@@ -195,7 +195,7 @@ __global__ __launch_bounds__(256,
 template <bool Normalize, class... Metadata>
 void launch_prepare_grid(bool direct, dim3 grid, const RecurrenceOperands& args, QkChunk* qk,
                          ControlChunk* control, cudaStream_t stream, const Metadata&... metadata) {
-#if NINFER_TARGET_SPARK
+#if NINFER_TARGET_SPARK || NINFER_TARGET_JETSON_ORIN
     if (!direct) {
         staged::prepare_kernel<Normalize, Metadata...>
             <<<grid, 256, 0, stream>>>(args, qk, control, metadata...);

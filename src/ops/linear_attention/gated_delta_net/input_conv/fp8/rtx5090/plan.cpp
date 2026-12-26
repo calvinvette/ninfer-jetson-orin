@@ -9,7 +9,11 @@ gdn_input::ConvPlan select_conv_plan(LinearPolicy policy, gdn_input::Batch batch
     if (batch.rows == 1 && batch.tokens <= kLastFusedTokens)
         return {{Compute::A16}, ConvKernel::Fp8Fused};
     // A16 sliced-K remains competitive through 24 columns and avoids quantizing.
+#if defined(NINFER_TARGET_JETSON_ORIN)
+    const auto compute = Compute::A16;
+#else
     const auto compute = allows_a8(policy) && batch.columns() > 24 ? Compute::A8 : Compute::A16;
+#endif
     return {{compute},
             ConvKernel::Materialized,
             batch.tokens >= 4 ? ProjectedConvKernel::PairedTokenParallel

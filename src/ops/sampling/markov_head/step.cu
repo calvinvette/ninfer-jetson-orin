@@ -137,9 +137,13 @@ __global__ void step_grouped(const __grid_constant__ Problem p) {
                 common::store_vec(staged + k, common::load_vec<uint4>(state + k));
                 common::store_vec(staged + rank + k, common::load_vec<uint4>(embed + k));
             }
-            if constexpr (Cluster > 1)
+            if constexpr (Cluster > 1) {
+#if !NINFER_TARGET_JETSON_ORIN
                 cooperative_groups::this_cluster().sync();
-            else
+#else
+                __syncthreads();
+#endif
+            } else
                 __syncthreads();
             state = staged;
             embed = staged + rank;
@@ -208,6 +212,7 @@ __global__ void step_256_batched(const __grid_constant__ Problem p) {
     }
 }
 
+#if !NINFER_TARGET_JETSON_ORIN
 template <int Cluster, bool Masked>
 void step_in_place_256(Problem p, int rows, cudaStream_t stream) {
     constexpr int threads = 1024 / Cluster;
@@ -224,6 +229,7 @@ void step_in_place_256(Problem p, int rows, cudaStream_t stream) {
     CUDA_CHECK(
         cudaLaunchKernelEx(&config, step_grouped<threads, 4, 256, true, Masked, Cluster>, p));
 }
+#endif
 
 constexpr int kLargeStepThreads   = 256;
 constexpr int kSharedSnapshotRank = 22 * 1024;
@@ -339,9 +345,13 @@ void launch_step(const Tensor& state, const Tensor& tokens, const Tensor& contex
         } else {
             const dim3 grid(1, batch);
             constexpr int kSharedRank = 12 * 1024;
-            if (p.rank == 256)
+            if (p.rank == 256) {
+#if NINFER_TARGET_JETSON_ORIN
+                step_grouped<1024, 4, 256, true, Masked><<<grid, 1024, 4 * 256, stream>>>(p);
+#else
                 step_in_place_256<4, Masked>(p, batch, stream);
-            else if (p.rank <= kSharedRank)
+#endif
+            } else if (p.rank <= kSharedRank)
                 step_grouped<1024, 4, 0, true, Masked><<<grid, 1024, 4 * p.rank, stream>>>(p);
             else {
                 const auto shared = 2 * std::min(p.rank, kSharedSnapshotRank);

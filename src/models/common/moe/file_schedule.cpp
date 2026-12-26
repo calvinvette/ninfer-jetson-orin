@@ -54,14 +54,13 @@ public:
     ~FileSchedule() override;
 
     bool try_before_layer(ExpertBankId) override { return true; }
-    bool start(ExpertBankId, const Tensor&, Tensor&, MemoryArena&,
+    bool start(ExpertBankId, const Tensor&, Tensor&, ops::MoeTokenValidity, MemoryArena&,
                const ops::MoeExecutionHints&) override;
     bool poll() override;
     void cancel() override;
     std::shared_ptr<const LayerGraphDefinition>
-    capture_layer(ExpertBankId, CudaExecutionView, std::int32_t, const std::function<void()>&,
-                  const GpuBody&, const std::function<void()>&,
-                  const std::shared_ptr<const LayerGraphDefinition>&) override;
+    capture_layer(ExpertBankId, CudaExecutionView, TokenGeometry, const MixerBody&,
+                  const GpuBody&, const std::function<void()>&) override;
     void restore_cache_after_preparation() override;
     void synchronize() const override;
     std::uint64_t uploaded_bytes() const noexcept override { return cache_.uploaded_bytes(); }
@@ -76,14 +75,16 @@ private:
         ExpertBankId bank;
         const Tensor* hidden;
         Tensor* output;
+        ops::MoeTokenValidity validity;
         MemoryArena* workspace;
         ops::MoeExecutionHints hints;
     };
-    void begin_activity(std::int32_t) override;
+    void begin_activity(std::int32_t, std::int32_t) override;
     void end_activity() noexcept override;
     void begin_preparation() override;
     void end_preparation() noexcept override;
-    void route_only(ExpertBankId, const Tensor&, MemoryArena&, CudaExecutionView);
+    void route_only(ExpertBankId, const Tensor&, ops::MoeTokenValidity, MemoryArena&,
+                    CudaExecutionView);
     void prepare_from_route(ExpertBankId, std::int32_t, CudaExecutionView);
     void route_and_prepare(ExpertBankId, const Tensor&, MemoryArena&);
     bool advance();
@@ -119,6 +120,7 @@ public:
         : owner(owner), bank(bank), tokens(tokens) {}
 
     std::unique_ptr<LayerGraphExecutable> instantiate() const override;
+    std::size_t mixer_slice_count() const noexcept override { return 0; }
 
     FileSchedule& owner;
     ExpertBankId bank;
@@ -135,14 +137,9 @@ public:
         compute_.instantiate(source.compute);
     }
 
-    void update(const LayerGraphDefinition& source) override {
-        const auto& definition = dynamic_cast<const FileLayerDefinition&>(source);
-        if (&definition.owner != &owner_ || definition.bank != bank_)
-            throw std::logic_error("file-backed Graph update changed its schedule or bank");
-        route_.update(definition.route);
-        compute_.update(definition.compute);
-        tokens_ = definition.tokens;
-    }
+    void update_mixer_slice(std::size_t, const DecodeGraphKernelPatch&) override {}
+
+    void upload_mixer(cudaStream_t) override {}
 
     void upload(cudaStream_t stream) override {
         route_.upload(stream);
@@ -246,7 +243,7 @@ public:
     const ScheduleDescription& description() const noexcept override { return description_; }
 
     std::shared_ptr<const Plan> resolve(std::size_t available, std::int32_t max_tokens,
-                                        std::uint32_t) const override {
+                                        std::span<const TokenGeometry>, std::uint32_t) const override {
         const auto resolved = std::make_shared<FilePlan>(banks_, layers_, config_, capacity_,
                                                          fixed_layout_, max_tokens);
         if (resolved->description().device_bytes > available) return {};
@@ -254,7 +251,7 @@ public:
     }
 
     std::size_t workspace_bytes(ExpertBankId bank, std::int32_t first,
-                                std::int32_t last) const override {
+                                std::int32_t last, bool) const override {
         const auto& layer = layers_.at(layer_index(bank));
         const auto moe = ::ninfer::models::moe::workspace_bytes(
             layer.profile, layer.epilogue, first, last, ops::ExpertSubsetKind::All);
@@ -264,7 +261,7 @@ public:
         return std::max(moe, ops::topk_softmax_route_workspace_capacity_bytes(route, first, last));
     }
 
-    GraphPlan graph_plan(ExpertBankId, std::int32_t) const override {
+    GraphPlan graph_plan(ExpertBankId, TokenGeometry) const override {
         GraphPlan plan;
         plan.subsets[0] = true;
         plan.steady = ops::ExpertSubsetKind::All;
@@ -347,12 +344,13 @@ FileSchedule::~FileSchedule() {
 
 void FileSchedule::route_and_prepare(ExpertBankId bank, const Tensor& hidden,
                                      MemoryArena& workspace) {
-    route_only(bank, hidden, workspace, cuda_);
+    route_only(bank, hidden, {}, workspace, cuda_);
     prepare_from_route(bank, hidden.ne[1], cuda_);
 }
 
 void FileSchedule::route_only(ExpertBankId bank, const Tensor& hidden,
-                              MemoryArena& workspace, CudaExecutionView cuda) {
+                              ops::MoeTokenValidity validity, MemoryArena& workspace,
+                              CudaExecutionView cuda) {
     if (hidden.ne[1] > route_tokens_)
         throw std::invalid_argument("file-backed MoE route exceeds its planned token capacity");
     const auto found = std::find_if(parameters_.begin(), parameters_.end(),
@@ -376,7 +374,7 @@ void FileSchedule::route_only(ExpertBankId bank, const Tensor& hidden,
 #if NINFER_TARGET_JETSON_ORIN
         // The registered Orin NVFP4 expert path routes one token at a time. Use the
         // same route slices for file-cache planning so its expert set matches execution.
-        if (p.profile.routed.ffn.gate_up_type == QType::NVFP4) {
+        if (p.profile.routed.ffn.hidden == 2560 && p.profile.routed.ffn.gate_up_type == QType::NVFP4) {
             auto column_ids = scratch.alloc(DType::I32, {top_k_, 1});
             auto column_coefficients = scratch.alloc(DType::FP32, {top_k_, 1});
             auto column_shared = scratch.alloc(DType::FP32, {1});
@@ -384,7 +382,7 @@ void FileSchedule::route_only(ExpertBankId bank, const Tensor& hidden,
                 ops::ExpertRoutes column_routes{column_ids, column_coefficients};
                 ops::topk_softmax_route(
                     hidden.slice(1, column, 1), route, p.control, column_routes, column_shared,
-                    scratch, cuda);
+                    {}, scratch, cuda);
                 const auto ids_column = ids.slice(1, column, 1);
                 const auto coefficients_column = coefficients.slice(1, column, 1);
                 const auto shared_column = shared.slice(0, column, 1);
@@ -402,7 +400,8 @@ void FileSchedule::route_only(ExpertBankId bank, const Tensor& hidden,
         } else
 #endif
         {
-            ops::topk_softmax_route(hidden, route, p.control, routes, shared, scratch, cuda);
+            ops::topk_softmax_route(hidden, route, p.control, routes, shared, validity, scratch,
+                                    cuda);
         }
     }
 }
@@ -464,11 +463,13 @@ void FileSchedule::prepare_from_route(ExpertBankId bank, std::int32_t columns,
 }
 
 bool FileSchedule::start(ExpertBankId bank, const Tensor& hidden, Tensor& output,
-                         MemoryArena& workspace, const ops::MoeExecutionHints& hints) {
+                         ops::MoeTokenValidity validity, MemoryArena& workspace,
+                         const ops::MoeExecutionHints& hints) {
     if (hidden.ne[1] != tokens_) throw std::logic_error("file-backed MoE token count changed");
     if (pending_) throw std::logic_error("file-backed MoE layer is already pending");
-    route_and_prepare(bank, hidden, workspace);
-    pending_.emplace(Pending{bank, &hidden, &output, &workspace, hints});
+    route_only(bank, hidden, validity, workspace, cuda_);
+    prepare_from_route(bank, hidden.ne[1], cuda_);
+    pending_.emplace(Pending{bank, &hidden, &output, validity, &workspace, hints});
     return advance();
 }
 
@@ -484,7 +485,8 @@ bool FileSchedule::advance() {
     try {
         ::ninfer::models::moe::execute(*pending_->hidden, **found, cache_.view(pending_->bank),
                                        ops::MoeEpilogue::Write, *pending_->output,
-                                       *pending_->workspace, cuda_, pending_->hints);
+                                       pending_->validity, *pending_->workspace, cuda_,
+                                       pending_->hints);
         cache_.release(*use_, cuda_);
         use_.reset();
         pending_.reset();
@@ -511,32 +513,32 @@ void FileSchedule::cancel() {
 }
 
 std::shared_ptr<const LayerGraphDefinition>
-FileSchedule::capture_layer(ExpertBankId bank, CudaExecutionView cuda, std::int32_t tokens,
-                            const std::function<void()>& mixer, const GpuBody& body,
-                            const std::function<void()>& feature,
-                            const std::shared_ptr<const LayerGraphDefinition>& shared) {
-    if (shared) {
-        const auto& previous = dynamic_cast<const FileLayerDefinition&>(*shared);
-        if (&previous.owner != this || previous.bank != bank)
-            throw std::logic_error("file-backed Graph sharing changed its schedule or bank");
-    }
+FileSchedule::capture_layer(ExpertBankId bank, CudaExecutionView cuda, TokenGeometry geometry,
+                            const MixerBody& mixer, const GpuBody& body,
+                            const std::function<void()>& feature) {
     const auto found = std::find_if(parameters_.begin(), parameters_.end(),
                                     [&](const auto* p) { return p->bank == bank; });
     if (found == parameters_.end()) throw std::invalid_argument("MoE layer is outside file schedule");
     const auto* parameters = *found;
-    auto definition = std::make_shared<FileLayerDefinition>(*this, bank, tokens);
+    auto definition = std::make_shared<FileLayerDefinition>(*this, bank, geometry.physical_tokens);
     definition->route.capture(cuda.stream(), [&] {
-        mixer();
-        body([&](const Tensor& hidden, Tensor&, MemoryArena& workspace,
+        mixer([&](const std::function<void()>& slice) {
+            slice();
+            return std::size_t{1};
+        });
+        body([&](const Tensor& hidden, Tensor&, ops::MoeTokenValidity validity,
+                 MemoryArena& workspace,
                  const ops::MoeExecutionHints&) {
-            route_only(bank, hidden, workspace, cuda);
+            route_only(bank, hidden, validity, workspace, cuda);
         });
     });
     definition->compute.capture(cuda.stream(), [&] {
-        body([&](const Tensor& hidden, Tensor& output, MemoryArena& workspace,
+        body([&](const Tensor& hidden, Tensor& output, ops::MoeTokenValidity validity,
+                 MemoryArena& workspace,
                  const ops::MoeExecutionHints& hints) {
             ::ninfer::models::moe::execute(hidden, *parameters, cache_.view(bank),
-                                           ops::MoeEpilogue::Write, output, workspace, cuda, hints);
+                                           ops::MoeEpilogue::Write, output, validity, workspace,
+                                           cuda, hints);
         });
         if (feature) feature();
     });
@@ -550,10 +552,11 @@ void FileSchedule::synchronize() const {
     CUDA_CHECK(cudaStreamSynchronize(cuda_.stream()));
 }
 
-void FileSchedule::begin_activity(std::int32_t tokens) {
-    if (tokens <= 0 || tokens > route_tokens_)
+void FileSchedule::begin_activity(std::int32_t physical_tokens, std::int32_t active_tokens) {
+    if (physical_tokens <= 0 || physical_tokens > route_tokens_ || active_tokens <= 0 ||
+        active_tokens > physical_tokens)
         throw std::invalid_argument("file-backed MoE traversal exceeds its route capacity");
-    tokens_ = tokens;
+    tokens_ = physical_tokens;
 }
 void FileSchedule::end_activity() noexcept { tokens_ = 0; }
 void FileSchedule::begin_preparation() { preparation_ = true; }
@@ -573,7 +576,7 @@ std::shared_ptr<const Plan> describe_file_schedule(std::span<const ExpertBankCac
     for (const auto& layer : layers) {
         const auto& bank = baseline.banks.at(layer.bank.index);
         if (bank.resident) continue;
-        const auto hot = std::min<std::uint32_t>(kHotExpertsPerLayer, bank.count);
+        const auto hot = std::min<std::size_t>(kHotExpertsPerLayer, layer.priority.size());
         for (std::uint32_t n = 0; n < hot; ++n) {
             fixed.push_back({{layer.bank, layer.priority.at(n)}, fixed_bytes});
             fixed_bytes += bank.entry_bytes;

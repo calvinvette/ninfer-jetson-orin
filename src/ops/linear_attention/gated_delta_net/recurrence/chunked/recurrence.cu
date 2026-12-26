@@ -15,7 +15,7 @@
 namespace ninfer::ops::detail::gated_delta_net::chunked {
 namespace {
 
-#if NINFER_TARGET_SPARK
+#if NINFER_TARGET_SPARK || NINFER_TARGET_JETSON_ORIN
 namespace staged {
 template <int DV>
 inline constexpr int kThreads = DV >= 32 ? 256 : 128;
@@ -460,7 +460,7 @@ void opt_in_shared_memory(const void* kernel) {
 template <int DV, class StateT, class... Metadata>
 void launch_grid(dim3 grid, const RecurrenceOperands& args, const QkChunk* qk,
                  const ControlChunk* control, cudaStream_t stream, const Metadata&... metadata) {
-#if NINFER_TARGET_SPARK
+#if NINFER_TARGET_SPARK || NINFER_TARGET_JETSON_ORIN
     if (!uses_register_direct(args.qk_heads, args.value_heads)) {
         constexpr int shared_bytes = sizeof(staged::RecurrenceShared<DV>);
         opt_in_shared_memory<shared_bytes, DV, false, StateT, Metadata...>(
@@ -472,6 +472,7 @@ void launch_grid(dim3 grid, const RecurrenceOperands& args, const QkChunk* qk,
         return;
     }
 #endif
+#if !NINFER_TARGET_JETSON_ORIN
     constexpr int shared_bytes = sizeof(register_direct::RecurrenceShared<DV>);
     opt_in_shared_memory<shared_bytes, DV, true, StateT, Metadata...>(reinterpret_cast<const void*>(
         register_direct::chunk_recurrence_kernel<DV, StateT, Metadata...>));
@@ -479,6 +480,7 @@ void launch_grid(dim3 grid, const RecurrenceOperands& args, const QkChunk* qk,
         <<<grid, register_direct::kThreads<DV>, shared_bytes, stream>>>(args, qk, control,
                                                                         metadata...);
     CUDA_CHECK(cudaGetLastError());
+#endif
 }
 
 template <int DV, class StateT>

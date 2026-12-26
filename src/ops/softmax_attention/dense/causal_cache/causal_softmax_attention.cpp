@@ -230,14 +230,17 @@ CausalSlicePlan causal_slice_plan(AttentionHeadGeometry g, KvCacheStorage storag
         return {int(plan.instance), description.query_rows,         0, writer,
                 partition,          p.capacity > 1 ? p.capacity : 0};
     }
+#if !NINFER_TARGET_JETSON_ORIN
     case KvCacheStorage::Fp8E4m3fnGroup128Ue8m0:
         return quantized_slice_plan(
             select_fp8_kv_causal_plan(g.query_heads, width, rows, bucket, sms), g.kv_heads, append,
             true, select_fp8_kv_write);
+#endif
     case KvCacheStorage::Int8Group64:
         return quantized_slice_plan(
             select_int8_kv_causal_plan(g.query_heads, width, rows, bucket, sms), g.kv_heads, append,
             false, select_int8_kv_write);
+#if !NINFER_TARGET_JETSON_ORIN
     case KvCacheStorage::Nvfp4Group16:
         return quantized_slice_plan(
             select_nvfp4_kv_causal_plan(g.query_heads, width, rows, bucket, sms), g.kv_heads,
@@ -246,6 +249,7 @@ CausalSlicePlan causal_slice_plan(AttentionHeadGeometry g, KvCacheStorage storag
         return quantized_slice_plan(
             select_k8v4_kv_causal_plan(g.query_heads, width, rows, bucket, sms), g.kv_heads, append,
             true, select_k8v4_kv_write);
+#endif
     }
     throw std::invalid_argument("causal_softmax_attention: unsupported KV cache storage");
 }

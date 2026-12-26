@@ -33,8 +33,27 @@ void launch_bf16_sliced_k_mma(const Tensor& x, const Weight& w, Tensor& out, cud
 
 template <class Schedule, class Epilogue = LinearIdentityEpilogue>
 void launch_bf16_tma_mma(const Tensor& x, const Weight& w, Tensor& out, cudaStream_t stream) {
+#if defined(NINFER_TARGET_JETSON_ORIN)
+    using Mma = Bf16A16MmaSchedule<
+        Schedule::kBlockRows, Schedule::kBlockTokens, Schedule::kBlockK,
+        Schedule::kWarpRows, Schedule::kWarpTokens, Schedule::kStages,
+        Schedule::kMinBlocksPerSm, Cache::cg, Cache::cg,
+        Bf16MmaFragmentPipeline::PingPong, Schedule::kRaster,
+        Bf16MmaSwizzle::Xor64, Schedule::kRasterGroupRows>;
+    if constexpr (Schedule::kStaticK > 0) {
+        using Instance = Bf16ScheduleInstance<Mma, Schedule::kStaticK>;
+        launch_bf16_a16_mma<Instance>(
+            bf16_a16_operands(x, w),
+            LinearBf16Output{static_cast<__nv_bfloat16*>(out.data), w.n}, Epilogue{}, stream);
+    } else {
+        launch_bf16_a16_mma<Mma>(
+            bf16_a16_operands(x, w),
+            LinearBf16Output{static_cast<__nv_bfloat16*>(out.data), w.n}, Epilogue{}, stream);
+    }
+#else
     launch_bf16_a16_tma_mma<Schedule>(bf16_a16_operands(x, w),
                                       LinearBf16Output{static_cast<__nv_bfloat16*>(out.data), w.n},
                                       Epilogue{}, stream);
+#endif
 }
 } // namespace ninfer::ops::detail

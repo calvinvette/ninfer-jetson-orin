@@ -62,6 +62,7 @@ RaggedCausalImplementation ragged_implementation(KvCacheStorage storage) {
                 Int8KvTiledInstance::kQueryRows,
                 Int8KvCausalPlan::kTokenTile,
                 false};
+#if !NINFER_TARGET_JETSON_ORIN
     case KvCacheStorage::Fp8E4m3fnGroup128Ue8m0:
         return {launch_fp8_ragged_short,
                 launch_fp8_ragged_tiled,
@@ -83,6 +84,7 @@ RaggedCausalImplementation ragged_implementation(KvCacheStorage storage) {
                 K8V4KvTiledInstance::kQueryRows,
                 K8V4KvCausalPlan::kTokenTile,
                 true};
+#endif
     }
     throw std::invalid_argument("causal_softmax_attention: unsupported storage");
 }

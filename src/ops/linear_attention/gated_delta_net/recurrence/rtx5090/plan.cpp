@@ -1,3 +1,4 @@
+#include "core/platform.h"
 #include "ops/linear_attention/gated_delta_net/recurrence/plan.h"
 
 #include <algorithm>
@@ -7,7 +8,7 @@
 #include <limits>
 
 namespace ninfer::ops::detail::gated_delta_net {
-bool uses_register_direct(int, int) { return true; }
+bool uses_register_direct(int, int) { return !NINFER_TARGET_JETSON_ORIN; }
 
 int first_chunked_tokens(int qk_heads, int value_heads) {
     return qk_heads == 16 && value_heads == 32 ? 4 : 16;

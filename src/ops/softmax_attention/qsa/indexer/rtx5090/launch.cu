@@ -5,7 +5,9 @@
 #include "ops/softmax_attention/qsa/indexer/score_simt.cuh"
 #include "ops/softmax_attention/qsa/indexer/finish.cuh"
 
+#if !NINFER_TARGET_JETSON_ORIN
 #include "ops/softmax_attention/qsa/indexer/partition_score.cuh"
+#endif
 
 namespace ninfer::ops::detail::qsa {
 namespace {

@@ -51,6 +51,10 @@ void FileBacking::read_range(ObjectHandle handle, std::uint64_t offset,
     for (std::size_t i = 0; i < count; ++i) {
         const auto& part = parts[i];
         const auto& file = impl_->owners.at(part.file_index);
+        if (file.view().mode == io::ReadMode::Buffered) {
+            file.read_exact(part.file_offset, destination.subspan(part.destination_offset, part.bytes));
+            continue;
+        }
         const auto window = io::direct_read_window(file.view(), part.file_offset,
                                                   static_cast<std::size_t>(part.bytes));
         HostBuffer scratch(window.bytes, file.view().memory_alignment);
@@ -64,7 +68,8 @@ void FileBacking::read_range(ObjectHandle handle, std::uint64_t offset,
     }
 }
 
-FileBacking prepare_file_backing(const Reader& reader, std::span<const ObjectHandle> objects) {
+FileBacking prepare_file_backing(const Reader& reader, std::span<const ObjectHandle> objects,
+                                 io::ReadMode mode) {
     FileBacking result;
     auto& out = *result.impl_;
     std::map<std::size_t, std::size_t> file_indices;
@@ -78,7 +83,7 @@ FileBacking prepare_file_backing(const Reader& reader, std::span<const ObjectHan
         for (auto& segment : entry.segments) {
             auto [it, inserted] = file_indices.try_emplace(segment.file_index, out.owners.size());
             if (inserted) {
-                out.owners.push_back(reader.open_file(segment.file_index, io::ReadMode::Direct));
+                out.owners.push_back(reader.open_file(segment.file_index, mode));
                 out.files.push_back(out.owners.back().view());
             }
             segment.file_index = it->second;

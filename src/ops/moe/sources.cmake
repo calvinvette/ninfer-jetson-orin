@@ -39,8 +39,12 @@ include("${CMAKE_CURRENT_LIST_DIR}/topk_softmax_swiglu_moe/fp8/${NINFER_TARGET}/
 include("${CMAKE_CURRENT_LIST_DIR}/topk_softmax_route/bf16/${NINFER_TARGET}/sources.cmake")
 target_sources(ninfer_ops PRIVATE
   "${CMAKE_CURRENT_LIST_DIR}/swiglu/entry.cpp"
-  "${CMAKE_CURRENT_LIST_DIR}/topk_sigmoid_route/entry.cpp"
-  "${CMAKE_CURRENT_LIST_DIR}/topk_sigmoid_swiglu_moe/entry.cpp")
+  "${CMAKE_CURRENT_LIST_DIR}/topk_sigmoid_swiglu_moe/entry.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/topk_sigmoid_route/entry.cpp")
+if(NINFER_TARGET STREQUAL "jetson_orin")
+  target_sources(ninfer_ops PRIVATE
+    "${CMAKE_CURRENT_LIST_DIR}/topk_sigmoid_route/bf16/dgx_spark/shapes/h4096_e288_k8.cu")
+endif()
 if(NINFER_TARGET STREQUAL "rtx5090")
   target_sources(ninfer_ops PRIVATE
     "${CMAKE_CURRENT_LIST_DIR}/topk_sigmoid_route/bf16/rtx5090/shapes/h2304_e128_k8.cu")

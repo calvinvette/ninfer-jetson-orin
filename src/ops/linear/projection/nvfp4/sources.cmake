@@ -7,7 +7,9 @@ target_sources(ninfer_ops PRIVATE
 )
 
 if(NINFER_TARGET STREQUAL "jetson_orin")
-  target_sources(ninfer_ops PRIVATE "${CMAKE_CURRENT_LIST_DIR}/nvfp4_a4_unsupported.cpp")
+  target_sources(ninfer_ops PRIVATE
+    "${CMAKE_CURRENT_LIST_DIR}/dgx_spark/shapes/n5120_k6144.cu"
+    "${CMAKE_CURRENT_LIST_DIR}/nvfp4_a4_unsupported.cpp")
 endif()
 
 if(NOT NINFER_TARGET STREQUAL "jetson_orin")

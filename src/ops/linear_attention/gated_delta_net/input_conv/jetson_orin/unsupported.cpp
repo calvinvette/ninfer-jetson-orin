@@ -2,7 +2,7 @@
 #include "ops/linear_attention/gated_delta_net/input_conv/nvfp4/launch.h"
 
 namespace ninfer::ops::detail {
-std::size_t fp8_gdn_input_partial_capacity_bytes(std::int32_t) {
+std::size_t fp8_gdn_input_partial_capacity_bytes(std::int32_t, std::int32_t) {
     throw std::invalid_argument("FP8 GDN A8: no SM87 implementation");
 }
 

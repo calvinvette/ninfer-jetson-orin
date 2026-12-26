@@ -35,25 +35,32 @@ struct ThresholdSelection {
     using Key                                        = KeyType;
     static constexpr int kSamplingTileIndexBits      = std::countr_zero(unsigned(kTile));
     static constexpr unsigned kSamplingTileIndexMask = kTile - 1;
-    using MaxSort                                    = cub::BlockMergeSort<Key, Threads, 1>;
-    using SmallSort                                  = cub::WarpMergeSort<Key, 1>;
-    using FinalSort                                  = cub::WarpMergeSort<Key, 4>;
+#if !NINFER_TARGET_JETSON_ORIN
+    using MaxSort = cub::BlockMergeSort<Key, Threads, 1>;
+    using SmallSort = cub::WarpMergeSort<Key, 1>;
+    using FinalSort = cub::WarpMergeSort<Key, 4>;
+#endif
 
     struct Storage {
+#if NINFER_TARGET_JETSON_ORIN
+        unsigned long long warp_maxima[Threads / 32];
+        unsigned long long maximum;
+#else
         union {
             typename MaxSort::TempStorage maxima;
             typename SmallSort::TempStorage small;
             typename FinalSort::TempStorage final;
             Key warp_maxima[Threads / 32];
         } sort;
-
         Key candidates[kSamplerCandidateCap * Items];
         Key scratch[kSamplerCandidateCap *
                     ((kSamplerCandidateCap * Items + Threads - 1) / Threads)];
         Key threshold;
         int count;
+#endif
     };
 
+#if !NINFER_TARGET_JETSON_ORIN
     __device__ static Key threshold(Key maximum, int cap, Storage& storage) {
         Key values[1]{maximum};
         MaxSort(storage.sort.maxima).Sort(values, ScoreIdOrderGreater{});
@@ -73,11 +80,32 @@ struct ThresholdSelection {
             if (valid & (1U << lane)) output[first + __popc(valid & ((1U << lane) - 1))] = key;
         }
     }
+#endif
 
     __device__ __forceinline__ static void select_values(Key (&values)[Items], int cap, Key* output,
                                                          Storage& storage) {
         const int tid = threadIdx.x;
-        Key maximum   = 0;
+#if NINFER_TARGET_JETSON_ORIN
+#pragma unroll
+        for (int rank = 0; rank < cap; ++rank) {
+            Key candidate = 0;
+#pragma unroll
+            for (int i = 0; i < Items; ++i) candidate = max(candidate, values[i]);
+            const Key maximum = block_reduce_max_key(static_cast<unsigned long long>(candidate),
+                                                      storage.warp_maxima);
+            if (tid == 0) {
+                storage.maximum = maximum;
+                output[rank] = maximum;
+            }
+            __syncthreads();
+            const Key selected = storage.maximum;
+#pragma unroll
+            for (int i = 0; i < Items; ++i)
+                if (values[i] == selected) values[i] = 0;
+            __syncthreads();
+        }
+#else
+        Key maximum = 0;
 #pragma unroll
         for (int i = 0; i < Items; ++i) maximum = max(maximum, values[i]);
         if (cap == 1) {
@@ -94,8 +122,6 @@ struct ThresholdSelection {
             return;
         }
 
-        // The cap-th thread maximum is a lower bound on the exact top-cap.
-        // Nonzero survivors come from at most cap thread lists of Items keys.
         Key lower = threshold(maximum, cap, storage);
         if (tid == 0) storage.count = 0;
         __syncthreads();
@@ -143,6 +169,7 @@ struct ThresholdSelection {
                 if (index < cap) output[index] = keys[i];
             }
         }
+#endif
     }
 };
 

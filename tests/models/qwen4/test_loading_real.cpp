@@ -182,7 +182,7 @@ void qualify_real_ple(const q4::execution::PleParameters& parameters, const Tens
         after.upload();
         accepted_count.copy_from_host(&accepted, sizeof(accepted));
         ops::ple_state_extract(before_view, {conv.records.tensor, batch_view.valid_columns},
-                               counts, after_view, device.execution_view());
+                               counts, after_view, {}, device.execution_view());
         device.synchronize();
         auto expected = after.host;
         for (int c = 0; c < D; ++c)
@@ -841,8 +841,9 @@ int main(int argc, char** argv) {
                 q4::execution::Parameters parameters(*model, profile);
                 require(parameters.text.layers.size() > 1,
                         "Flash-Next PLE output has no following text layer");
+                require(parameters.text.ple.has_value(), "Flash-Next PLE parameters are absent");
                 for (const int tokens : {1, 3, 5})
-                    qualify_real_ple(parameters.text.ple,
+                    qualify_real_ple(*parameters.text.ple,
                                      parameters.text.layers[1].attention_hc.norm, device, tokens);
                 const auto qsa_layer = std::find_if(
                     parameters.text.layers.begin(), parameters.text.layers.end(),
@@ -851,7 +852,7 @@ int main(int argc, char** argv) {
                     });
                 require(qsa_layer != parameters.text.layers.end(),
                         "Flash-Next has no main QSA projection to qualify");
-                const auto* main_qsa = std::get_if<q4::execution::MainQsaProjection>(
+                const auto* main_qsa = std::get_if<q4::execution::SplitQsaProjection>(
                     &std::get<q4::execution::QsaParameters>(qsa_layer->mixer).input);
                 require(main_qsa != nullptr,
                         "Flash-Next QSA layer does not use the registered main projections");
@@ -869,10 +870,16 @@ int main(int argc, char** argv) {
                 qualify_real_qsa_projection(main_qsa->kv_index, kv_index_rows, device,
                                             "kv_index");
                 std::vector<const models::moe::Parameters*> layers;
-                for (const auto& layer : parameters.text.layers) layers.push_back(&layer.moe);
+                for (const auto& layer : parameters.text.layers) {
+                    const auto* moe = std::get_if<models::moe::Parameters>(&layer.ffn);
+                    require(moe != nullptr, "file-backed test requires MoE in every text layer");
+                    layers.push_back(moe);
+                }
                 auto schedule = disk_plan->moe->create(layers, model->expert_banks(), device,
                                                        models::moe::ResourcePurpose::Execution);
-                const auto bank = parameters.text.layers.front().moe.bank;
+                const auto& first_moe = std::get<models::moe::Parameters>(
+                    parameters.text.layers.front().ffn);
+                const auto bank = first_moe.bank;
                 auto activity = schedule->begin(1, 1);
                 while (!schedule->try_before_layer(bank)) std::this_thread::yield();
                 const auto hidden_size = profile->config.text.hidden;
@@ -896,7 +903,7 @@ int main(int argc, char** argv) {
                 MemoryArena workspace(workspace_buffer.span());
                 const auto run_layer = [&](const std::vector<std::uint16_t>& values) {
                     hidden_buffer.copy_from_host(values.data(), hidden_buffer.size());
-                    bool complete = schedule->start(bank, hidden, output, workspace, {});
+                    bool complete = schedule->start(bank, hidden, output, {}, workspace, {});
                     while (!complete) {
                         complete = schedule->poll();
                         std::this_thread::yield();
@@ -923,11 +930,11 @@ int main(int argc, char** argv) {
                 require(schedule->uploaded_bytes() == refilled_upload,
                         "refilled real route did not remain resident for its next use");
                 auto graph_definition = schedule->capture_layer(
-                    bank, device.execution_view(), 1, [] {},
+                    bank, device.execution_view(), models::moe::TokenGeometry{1, 1},
+                    [](const models::moe::MixerSliceRecorder&) {},
                     [&](const models::moe::GpuCall& call) {
-                        call(hidden, output, workspace, {});
-                    },
-                    [] {}, {});
+                        call(hidden, output, {}, workspace, {});
+                    }, [] {});
                 auto graph = graph_definition->instantiate();
                 graph->upload(device.execution_view().stream());
                 hidden_buffer.copy_from_host(alternate.data(), hidden_buffer.size());
@@ -948,7 +955,7 @@ int main(int argc, char** argv) {
                         "file-backed Flash-Next MoE produced no finite nonzero output");
                 const auto& source = disk_sources.at(bank.index);
                 const auto expected = real_nvfp4_moe_oracle(
-                    parameters.text.layers.front().moe, source, source.gate_up_read,
+                    first_moe, source, source.gate_up_read,
                     source.down_read, alternate);
                 std::vector<double> actual(values.size());
                 std::transform(values.begin(), values.end(), actual.begin(), [](auto value) {

@@ -1,4 +1,5 @@
 #include "ops/linear/topk/dispatch.h"
+#if !NINFER_TARGET_JETSON_ORIN
 #include "ops/linear/topk/epilogue.cuh"
 #include "ops/linear/kernels/q8/q8_a16_tma_prefetch.cuh"
 
@@ -17,5 +18,13 @@ void run(const Tensor& hidden, const Weight& head, const Tensor* map,
 }
 } // namespace
 
-LinearTopKPlan select_topk_q8_n248320_k5120_large() { return {run, Schedule::kBlockRows, 8192}; }
+LinearTopKPlan select_topk_q8_n248320_k5120_large() {
+    return {run, Schedule::kBlockRows, 8192};
+}
+#else
+namespace ninfer::ops::detail {
+LinearTopKPlan select_topk_q8_n248320_k5120_large() {
+    return select_topk_q8_n248320_k5120_mma(128);
+}
 } // namespace ninfer::ops::detail
+#endif

@@ -362,6 +362,16 @@ using Long = Bf16ScheduleInstance<
 namespace ninfer::ops::detail {
 ContextKVMaterializeSchedule bf16_context_kv_materialize_schedule() {
     using namespace context_kv::bf16;
+#if defined(NINFER_TARGET_JETSON_ORIN)
+    // Orin is SM87 and has no TMA. Keep the ordinary BF16 MMA route for every
+    // context length; TMA schedules are selected only on SM90+ targets.
+    static constexpr std::array schedule{
+        implementation<Small>(16),
+        implementation<Medium>(64),
+        implementation<Block>(128),
+        implementation<Block>(INT32_MAX),
+    };
+#else
     static constexpr std::array schedule{
         implementation<Small>(16),
         implementation<Narrow, true>(32),
@@ -371,6 +381,7 @@ ContextKVMaterializeSchedule bf16_context_kv_materialize_schedule() {
         implementation<Wide, true>(512),
         implementation<Long, true>(INT32_MAX),
     };
+#endif
     return schedule;
 }
 } // namespace ninfer::ops::detail
